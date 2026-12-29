@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="vi" data-theme="dark">
+<html lang="vi" data-theme="dark" data-motion="vivid">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -9,10 +9,12 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=12" />
+  <link rel="stylesheet" href="styles.css?v=13" />
 </head>
 <body>
   <div class="atelier-ambient" aria-hidden="true"></div>
+  <div class="atelier-cursor-aura" id="atelier-cursor-aura" aria-hidden="true"></div>
+  <canvas id="atelier-fx-canvas" class="atelier-fx-canvas" aria-hidden="true"></canvas>
 
   <div class="atelier-shell">
     <!-- SCULPTED LEFT NAVIGATION RAIL -->
@@ -55,6 +57,7 @@
       </div>
 
       <nav class="nav-tabs" aria-label="Chế độ học">
+        <div class="rail-active-glider" id="rail-active-glider" aria-hidden="true"></div>
         <div class="nav-group">
           <span class="nav-group-label">Từ Vựng</span>
           <button class="nav-tab active" data-tab="dashboard" type="button">
@@ -160,11 +163,15 @@
             <button id="btn-mobile-auth" class="btn-icon mobile-only-action" type="button" title="Tài khoản / Cloud" aria-label="Tài khoản và Cloud">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
             </button>
+            <button id="btn-motion-toggle" class="btn-icon motion-toggle-btn" type="button" title="Hiệu ứng: Sống động (Nhấn để đổi)" aria-label="Chuyển mức độ hiệu ứng chuyển động">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"/></svg>
+            </button>
             <button id="btn-theme-toggle" class="btn-icon" type="button" title="Đổi giao diện Sáng / Tối" aria-label="Đổi giao diện Sáng hoặc Tối">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
             </button>
           </div>
         </div>
+        <div class="scroll-progress-bar" id="scroll-progress-bar" aria-hidden="true"></div>
       </header>
 
       <!-- MOBILE / TABLET HORIZONTAL NAV STRIP -->
@@ -206,7 +213,7 @@
             <div class="toolbar-filters">
               <div class="search-wrap">
                 <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                <input id="search-input" class="input search-input" type="search" placeholder="Tìm kiếm từ vựng, nghĩa, ví dụ..." />
+                <input id="search-input" class="input search-input" type="search" placeholder="Tìm từ vựng, nghĩa, ví dụ..." />
               </div>
               <select id="filter-deck" class="select filter-deck-select" aria-label="Lọc theo bộ từ">
                 <option value="all">Tất cả bộ từ / file</option>
@@ -383,6 +390,7 @@
           </div>
 
           <div class="flashcard-scene">
+            <div class="flashcard-tilt-wrap" id="flashcard-tilt-wrap">
             <div id="flashcard-3d" class="flashcard-3d">
               <div class="fc-face fc-front">
                 <div class="fc-corner fc-tl" aria-hidden="true"></div>
@@ -419,6 +427,7 @@
                   <span>AI Tạo Mẹo Nhớ Mới</span>
                 </button>
               </div>
+            </div>
             </div>
             <div class="flashcard-pedestal-shadow" aria-hidden="true"></div>
           </div>
@@ -1091,6 +1100,6 @@
   <script src="tenses-exam.js?v=11"></script>
   <script src="cloud-sync.js?v=11"></script>
   <script src="app.js?v=11"></script>
-  <script src="luxury-3d.js?v=12"></script>
+  <script src="luxury-3d.js?v=13"></script>
 </body>
 </html>

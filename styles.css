@@ -1375,13 +1375,13 @@ label.drop-zone:focus-within {
 }
 
 .filter-deck-select {
-  flex: 0 1 180px;
-  min-width: 145px;
+  flex: 0 1 174px;
+  min-width: 142px;
 }
 
 .filter-status-select {
-  flex: 0 1 154px;
-  min-width: 132px;
+  flex: 0 1 164px;
+  min-width: 148px;
 }
 
 .toolbar-buttons {
@@ -3354,5 +3354,488 @@ label.drop-zone:focus-within {
   .hero-3d-sculpture {
     animation: none !important;
     transform: none !important;
+  }
+}
+
+
+/* ==========================================================================
+   ATELIER KINETIC MOTION SYSTEM (v13)
+   Vivid / Subtle / Minimal modes, gliding rail pill, cursor aura,
+   magnetic buttons, liquid sheen, click ripples, cascades, sparkles & pulses.
+   ========================================================================== */
+
+/* Smooth theme crossfade when toggled */
+html.theme-transitioning,
+html.theme-transitioning *,
+html.theme-transitioning *::before,
+html.theme-transitioning *::after {
+  transition: background-color 0.36s ease, color 0.28s ease, border-color 0.32s ease, box-shadow 0.32s ease !important;
+}
+
+/* Global spring-trailing studio cursor aura */
+.atelier-cursor-aura {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 520px;
+  height: 520px;
+  margin-left: -260px;
+  margin-top: -260px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transform: translate3d(-999px, -999px, 0);
+  background: radial-gradient(circle, rgba(212, 175, 104, 0.115) 0%, rgba(212, 175, 104, 0.035) 38%, transparent 68%);
+  transition: opacity 0.45s ease;
+  will-change: transform, opacity;
+}
+
+[data-theme="light"] .atelier-cursor-aura {
+  background: radial-gradient(circle, rgba(176, 132, 48, 0.095) 0%, rgba(176, 132, 48, 0.025) 40%, transparent 68%);
+}
+
+html.has-pointer-aura[data-motion="vivid"] .atelier-cursor-aura {
+  opacity: 1;
+}
+
+/* Zero-idle-CPU celebration particle canvas */
+.atelier-fx-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 180;
+}
+
+/* Scroll progress champagne filament on sticky topbar */
+.scroll-progress-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: linear-gradient(90deg, var(--accent-deep) 0%, var(--accent-bright) 60%, #fff0c8 100%);
+  transform-origin: left center;
+  transform: scaleX(0);
+  opacity: 0.85;
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* Motion intensity toggle button subtle indicator */
+.motion-toggle-btn {
+  position: relative;
+}
+
+html[data-motion="vivid"] .motion-toggle-btn {
+  color: var(--accent-bright);
+  border-color: var(--accent-line);
+  background: var(--bg-gold-soft);
+}
+
+[data-theme="light"][data-motion="vivid"] .motion-toggle-btn {
+  color: var(--accent);
+}
+
+html[data-motion="subtle"] .motion-toggle-btn {
+  color: var(--text-secondary);
+}
+
+html[data-motion="minimal"] .motion-toggle-btn {
+  color: var(--text-muted);
+  opacity: 0.7;
+}
+
+/* Gliding active pill on desktop left rail */
+.nav-tabs {
+  position: relative;
+}
+
+.rail-active-glider {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: var(--glider-h, 38px);
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--bg-gold-soft) 0%, rgba(212, 175, 104, 0.05) 100%);
+  border: 1px solid var(--accent-line);
+  box-shadow: inset 0 1px 0 rgba(255, 242, 210, 0.18), 0 10px 22px -12px rgba(0, 0, 0, 0.58);
+  transform: translate3d(0, var(--glider-y, 0px), 0);
+  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), height 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 0;
+  will-change: transform, height;
+}
+
+.rail-active-glider::before {
+  content: '';
+  position: absolute;
+  left: -14px;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, var(--accent-bright) 0%, var(--accent-deep) 100%);
+  box-shadow: 0 0 10px rgba(212, 175, 104, 0.45);
+}
+
+.nav-tabs.rail-glider-ready .rail-active-glider {
+  opacity: 1;
+}
+
+.nav-tabs.rail-glider-ready .nav-tab {
+  position: relative;
+  z-index: 1;
+}
+
+.nav-tabs.rail-glider-ready .nav-tab.active {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.nav-tabs.rail-glider-ready .nav-tab.active::before {
+  display: none;
+}
+
+/* Smooth panel switch with subtle lift & settle */
+.tab-panel.active {
+  animation: panelKineticIn 0.38s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes panelKineticIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.992);
+    filter: blur(2.5px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+/* Staggered cascade card entrances (always end at natural visible state) */
+.motion-cascade-item {
+  animation: cardCascadeIn 0.46s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(min(var(--stagger-i, 0), 9) * 38ms);
+}
+
+@keyframes cardCascadeIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, var(--hover-y, 0px), 0) scale(1);
+  }
+}
+
+/* Quick add panel fluid reveal */
+#quick-add-box:not(.hidden) {
+  animation: quickPanelOpen 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes quickPanelOpen {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* Magnetic pull, liquid sheen sweep & ripple clipping on buttons */
+.btn,
+.srs-btn,
+.quiz-option-btn,
+.exam-choice-btn,
+.submode-btn,
+.nb-filter-btn,
+.nb-pmode-btn {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-primary {
+  transform: translate3d(var(--mag-x, 0px), var(--mag-y, 0px), 0);
+}
+
+.btn-primary::before {
+  content: '';
+  position: absolute;
+  inset: -40% -60%;
+  background: linear-gradient(115deg, transparent 36%, rgba(255, 255, 255, 0.42) 50%, transparent 64%);
+  transform: translateX(-110%) skewX(-16deg);
+  transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.btn-primary:hover::before {
+  transform: translateX(110%) skewX(-16deg);
+}
+
+.btn-primary:active {
+  transform: translate3d(var(--mag-x, 0px), calc(var(--mag-y, 0px) + 1.5px), 0);
+}
+
+.hero-actions .btn-hero-ghost {
+  transform: translate3d(var(--mag-x, 0px), var(--mag-y, 0px), 0);
+}
+
+/* Click ink ripple */
+.atelier-ripple {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(246, 226, 178, 0.45) 0%, rgba(212, 175, 104, 0.14) 55%, transparent 72%);
+  transform: translate(-50%, -50%) scale(0);
+  animation: atelierRipple 0.56s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  z-index: 2;
+}
+
+.btn-primary .atelier-ripple {
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.58) 0%, rgba(255, 240, 200, 0.18) 55%, transparent 72%);
+}
+
+@keyframes atelierRipple {
+  to {
+    transform: translate(-50%, -50%) scale(2.8);
+    opacity: 0;
+  }
+}
+
+/* Enhanced 3D card hover lift & micro icon spring */
+.vocab-card:hover,
+.tense-card:hover {
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translate3d(0, -4px, 0);
+}
+
+.vocab-card .btn-icon:hover {
+  transform: translateY(-2px) scale(1.06);
+}
+
+.vocab-card .btn-icon.is-pinned svg {
+  animation: bookmarkPop 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes bookmarkPop {
+  0% { transform: scale(0.75); }
+  55% { transform: scale(1.22); }
+  100% { transform: scale(1); }
+}
+
+.blueprint-item {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.22s ease, box-shadow 0.22s ease;
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+}
+
+.blueprint-item:hover {
+  border-color: var(--accent-line);
+  box-shadow: var(--shadow-card-hover);
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(-3px);
+}
+
+/* Flashcard decoupled 3D hover tilt wrapper (never fights flip transform) */
+.flashcard-tilt-wrap {
+  transform-style: preserve-3d;
+  transform: rotateX(var(--fc-rx, 0deg)) rotateY(var(--fc-ry, 0deg));
+  transition: transform 0.18s ease-out;
+  will-change: transform;
+}
+
+.flashcard-3d.is-flipping .fc-glare {
+  animation: glareSweep 0.68s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes glareSweep {
+  0% {
+    background: linear-gradient(125deg, transparent 5%, rgba(255, 244, 212, 0.28) 26%, transparent 48%);
+    opacity: 0.9;
+  }
+  100% {
+    background: linear-gradient(125deg, transparent 56%, rgba(255, 244, 212, 0.22) 76%, transparent 96%);
+    opacity: 0.3;
+  }
+}
+
+.flashcard-tilt-wrap.fc-swap-next {
+  animation: fcSwapNext 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.flashcard-tilt-wrap.fc-swap-prev {
+  animation: fcSwapPrev 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes fcSwapNext {
+  0% { opacity: 0.45; transform: translate3d(26px, 0, -24px) rotateY(-8deg); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) rotateY(0deg); }
+}
+
+@keyframes fcSwapPrev {
+  0% { opacity: 0.45; transform: translate3d(-26px, 0, -24px) rotateY(8deg); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) rotateY(0deg); }
+}
+
+/* Audio acoustic wave pulse on speak buttons */
+.is-speaking {
+  border-color: var(--accent) !important;
+  color: var(--accent-bright) !important;
+  animation: acousticWave 0.65s ease-out 2;
+}
+
+@keyframes acousticWave {
+  0% {
+    box-shadow: 0 0 0 0 rgba(212, 175, 104, 0.55);
+  }
+  100% {
+    box-shadow: 0 0 0 13px rgba(212, 175, 104, 0);
+  }
+}
+
+/* Telemetry stat pill pulse pop when counters change */
+.stat-pill.stat-pulse {
+  animation: statPop 0.46s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes statPop {
+  0% { transform: scale(1); }
+  40% {
+    transform: scale(1.1);
+    border-color: var(--accent-bright);
+    box-shadow: 0 0 0 4px var(--accent-soft);
+  }
+  100% { transform: scale(1); }
+}
+
+/* Wrong/correct feedback micro-physics */
+.fx-shake {
+  animation: microShake 0.34s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+@keyframes microShake {
+  10%, 90% { transform: translateX(-2px); }
+  20%, 80% { transform: translateX(4px); }
+  30%, 50%, 70% { transform: translateX(-5px); }
+  40%, 60% { transform: translateX(5px); }
+}
+
+.fx-correct-pop {
+  animation: correctBloom 0.52s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes correctBloom {
+  0% { transform: scale(1); }
+  38% {
+    transform: scale(1.025);
+    box-shadow: 0 0 0 6px rgba(82, 176, 141, 0.28);
+  }
+  100% { transform: scale(1); }
+}
+
+/* Modal 3D spring entrance */
+.modal-backdrop.open .modal-card {
+  animation: modalSpringIn 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes modalSpringIn {
+  from {
+    opacity: 0;
+    transform: perspective(1000px) rotateX(6deg) translate3d(0, 18px, 0) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(1000px) rotateX(0deg) translate3d(0, 0, 0) scale(1);
+  }
+}
+
+/* Theme & motion icon spin feedback */
+.icon-spin svg {
+  animation: iconSpinOnce 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes iconSpinOnce {
+  from { transform: rotate(-160deg) scale(0.8); }
+  to { transform: rotate(0deg) scale(1); }
+}
+
+/* Subtle breathing halo on upload drop zone hover/dragover */
+.drop-zone:hover .drop-icon-box,
+.drop-zone.dragover .drop-icon-box {
+  animation: dropFloat 1.4s ease-in-out infinite;
+}
+
+@keyframes dropFloat {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-5px) scale(1.06); }
+}
+
+/* Breathing subtle shimmer on hero eyebrow */
+html[data-motion="vivid"] .hero-eyebrow {
+  animation: eyebrowGlow 5s ease-in-out infinite;
+}
+
+@keyframes eyebrowGlow {
+  0%, 100% { opacity: 0.88; letter-spacing: 0.22em; }
+  50% { opacity: 1; letter-spacing: 0.235em; }
+}
+
+/* Subtle motion mode disables intensive cursor effects */
+html[data-motion="subtle"] .atelier-cursor-aura,
+html[data-motion="minimal"] .atelier-cursor-aura,
+html[data-motion="minimal"] .atelier-fx-canvas {
+  display: none !important;
+}
+
+html[data-motion="subtle"] .vocab-card,
+html[data-motion="subtle"] .tense-card,
+html[data-motion="subtle"] .atelier-hero,
+html[data-motion="subtle"] .blueprint-item,
+html[data-motion="subtle"] .flashcard-tilt-wrap {
+  transform: none !important;
+}
+
+html[data-motion="subtle"] .vocab-card:hover,
+html[data-motion="subtle"] .tense-card:hover {
+  transform: translateY(-2px) !important;
+}
+
+html[data-motion="subtle"] .btn-primary,
+html[data-motion="subtle"] .hero-actions .btn-hero-ghost {
+  transform: none !important;
+}
+
+html[data-motion="minimal"] *,
+html[data-motion="minimal"] *::before,
+html[data-motion="minimal"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+html[data-motion="minimal"] .atelier-hero,
+html[data-motion="minimal"] .vocab-card,
+html[data-motion="minimal"] .tense-card,
+html[data-motion="minimal"] .blueprint-item,
+html[data-motion="minimal"] .flashcard-tilt-wrap,
+html[data-motion="minimal"] .hero-3d-sculpture,
+html[data-motion="minimal"] .btn-primary,
+html[data-motion="minimal"] .hero-actions .btn-hero-ghost {
+  transform: none !important;
+  animation: none !important;
+}
+
+/* Mobile polish for motion toggle button */
+@media (max-width: 767px) {
+  .atelier-cursor-aura {
+    display: none !important;
   }
 }
