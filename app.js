@@ -175,6 +175,7 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
     spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"/></svg>',
     trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>',
     folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>',
+    compass: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
     user: '<svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>'
   };
 
@@ -319,7 +320,11 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
       { id: 'filter-deck', allLabel: 'Tất cả bộ từ' },
       { id: 'fc-deck-select', allLabel: 'Tất cả bộ từ' },
       { id: 'quiz-deck-select', allLabel: 'Tất cả bộ từ' },
-      { id: 'dict-deck-select', allLabel: 'Tất cả bộ từ' }
+      { id: 'dict-deck-select', allLabel: 'Tất cả bộ từ' },
+      { id: 'story-deck-filter', allLabel: 'Tất cả bộ từ' },
+      { id: 'tutor-deck-filter', allLabel: 'Tất cả bộ từ' },
+      { id: 'rp-deck-select', allLabel: 'Tất cả bộ từ' },
+      { id: 'coach-deck-select', allLabel: 'Tất cả bộ từ' }
     ];
 
     selects.forEach(({ id, allLabel }) => {
@@ -418,7 +423,8 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
             <div class="vocab-card-actions">
               <button class="btn-icon js-speak-word" data-word="${escapeHtml(w.word)}" title="Nghe phát âm" aria-label="Nghe phát âm ${escapeHtml(w.word)}" type="button">${UI_ICONS.speak}</button>
               <button class="btn-icon js-pin-notebook ${w.savedFromQuestion ? 'is-pinned' : ''}" data-id="${escapeHtml(w.id)}" title="${w.savedFromQuestion ? 'Đã có trong Sổ tay ôn riêng' : 'Ghim vào Sổ tay ôn riêng'}" aria-label="Ghim vào Sổ tay" type="button">${w.savedFromQuestion ? UI_ICONS.bookmarkFilled : UI_ICONS.bookmark}</button>
-              <button class="btn-icon js-ai-mnemonic-card" data-id="${escapeHtml(w.id)}" title="AI tạo mẹo nhớ" aria-label="AI tạo mẹo nhớ" type="button">${UI_ICONS.spark}</button>
+              <button class="btn-icon js-ai-mnemonic-card" data-id="${escapeHtml(w.id)}" title="AI tạo mẹo nhớ (nhấn nhiều lần để đổi kiểu)" aria-label="AI tạo mẹo nhớ" type="button">${UI_ICONS.spark}</button>
+              <button class="btn-icon js-explore-word-card" data-word="${escapeHtml(w.word)}" title="Bản đồ từ vựng AI 360°" aria-label="Phân tích 360 độ ${escapeHtml(w.word)}" type="button">${UI_ICONS.compass}</button>
             </div>
           </div>
 
@@ -935,78 +941,186 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
     }
   }
 
-  // ================= TAB 6: AI STUDIO =================
-  function initAIStudio() {
-    // 1. Story word chips
+  // ================= TAB 6: AI STUDIO (4 INTERACTIVE WORKSPACES) =================
+  let lastStoryResult = null;
+  let storyClozeActive = false;
+  let rpHistory = [];
+  let rpMissionWords = [];
+  let rpUsedSet = new Set();
+  let rpRecognition = null;
+  let coachWorkoutItems = [];
+  let coachWorkoutScore = 0;
+
+  function switchAIStudioTab(tabKey) {
+    document.querySelectorAll('[data-studio-tab]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.studioTab === tabKey);
+    });
+    ['story', 'tutor', 'roleplay', 'lexical'].forEach(k => {
+      const pane = document.getElementById(`studio-pane-${k}`);
+      if (pane) pane.classList.toggle('hidden', k !== tabKey);
+    });
+    if (tabKey === 'roleplay' && rpHistory.length === 0) {
+      startNewRoleplaySession();
+    }
+    if (tabKey === 'lexical') {
+      renderCoachDiagnostic();
+    }
+  }
+
+  function getWordsByDeck(deckId) {
+    if (!deckId || deckId === 'all') return state.words;
+    return state.words.filter(w => w.deck === deckId);
+  }
+
+  function renderStoryWordChips() {
     const chipBox = document.getElementById('story-word-chips');
-    const candidates = state.words.slice(0, 16);
-    if (state.storySelectedIds.size === 0) {
+    if (!chipBox) return;
+    const deckVal = document.getElementById('story-deck-filter')?.value || 'all';
+    const pool = getWordsByDeck(deckVal);
+    const candidates = pool.slice(0, 28);
+    if (state.storySelectedIds.size === 0 && candidates.length > 0) {
       candidates.slice(0, Math.min(5, candidates.length)).forEach(w => state.storySelectedIds.add(w.id));
     }
-
     chipBox.innerHTML = candidates.map(w => `
-      <span class="word-chip ${state.storySelectedIds.has(w.id) ? 'selected' : ''}" data-id="${escapeHtml(w.id)}">
+      <span class="word-chip ${state.storySelectedIds.has(w.id) ? 'selected' : ''}" data-id="${escapeHtml(w.id)}" title="${escapeHtml(w.meaning)}">
         ${escapeHtml(w.word)}
       </span>
     `).join('');
+  }
 
-    // 2. Tutor word select
+  function renderTutorWordOptions() {
     const tutorSel = document.getElementById('tutor-word-select');
+    if (!tutorSel) return;
+    const deckVal = document.getElementById('tutor-deck-filter')?.value || 'all';
+    const pool = getWordsByDeck(deckVal);
     const prevVal = tutorSel.value;
-    tutorSel.innerHTML = state.words.map(w =>
+    tutorSel.innerHTML = pool.map(w =>
       `<option value="${escapeHtml(w.id)}">${escapeHtml(w.word)} (${escapeHtml(w.pos || 'vocab')}) — ${escapeHtml(w.meaning)}</option>`
     ).join('');
-    if (prevVal && state.words.some(w => w.id === prevVal)) tutorSel.value = prevVal;
+    if (prevVal && pool.some(w => w.id === prevVal)) tutorSel.value = prevVal;
     updateTutorWordInfo();
   }
 
-  function updateTutorWordInfo() {
-    const id = document.getElementById('tutor-word-select').value;
-    const w = state.words.find(x => x.id === id) || state.words[0];
-    const infoEl = document.getElementById('tutor-word-info');
-    if (!w) return;
-    infoEl.innerHTML = `
-      <div><strong>${escapeHtml(w.word)}</strong> <span style="opacity:0.75;">${escapeHtml(w.ipa || '')}</span> • <em>${escapeHtml(w.meaning)}</em></div>
-      ${w.example ? `<div style="margin-top:4px;font-size:0.8rem;">📌 Ví dụ mẫu: "${escapeHtml(w.example)}"</div>` : ''}
-    `;
+  function initAIStudio() {
+    const enginePill = document.getElementById('studio-engine-pill');
+    if (enginePill) enginePill.textContent = window.VocabAIEngine.getActiveModeLabel();
+
+    syncAllDeckDropdowns();
+    renderStoryWordChips();
+    renderTutorWordOptions();
+    renderCoachDiagnostic();
+
+    const rpSel = document.getElementById('rp-scenario-select');
+    if (rpSel && rpSel.options.length === 0 && Array.isArray(window.VocabAIEngine.ROLEPLAY_SCENARIOS)) {
+      rpSel.innerHTML = window.VocabAIEngine.ROLEPLAY_SCENARIOS.map(sc =>
+        `<option value="${escapeHtml(sc.id)}">${escapeHtml(sc.name)}</option>`
+      ).join('');
+    }
   }
 
-  function formatHighlightedStory(englishStory) {
-    const safe = escapeHtml(englishStory);
-    return safe.replace(/\*\*([^*]+)\*\*/g, (_, word) =>
-      `<span class="story-highlight js-story-word" data-word="${word}" title="Nhấp để nghe phát âm">${word}</span>`
-    );
+  function updateTutorWordInfo() {
+    const id = document.getElementById('tutor-word-select')?.value;
+    const w = state.words.find(x => x.id === id) || state.words[0];
+    const infoEl = document.getElementById('tutor-word-info');
+    if (!infoEl || !w) return;
+    infoEl.innerHTML = `
+      <div><strong>${escapeHtml(w.word)}</strong> <span class="vocab-ipa">${escapeHtml(w.ipa || '')}</span> • <em>${escapeHtml(w.meaning)}</em></div>
+      ${w.example ? `<div class="mt-xs" style="font-size:0.8rem;">Ví dụ mẫu: "${escapeHtml(w.example)}"</div>` : ''}
+    `;
+    document.getElementById('tutor-prompt-box')?.classList.add('hidden');
+  }
+
+  function formatHighlightedStory(englishStory, asCloze = false) {
+    const safe = escapeHtml(englishStory).replace(/\n/g, '<br/>');
+    let clozeIdx = 0;
+    return safe.replace(/\*\*([^*]+)\*\*/g, (_, word) => {
+      if (asCloze) {
+        const idx = clozeIdx++;
+        const widthCh = Math.max(8, Math.min(24, word.length + 2));
+        return `<input type="text" class="story-cloze-input" data-cloze-idx="${idx}" data-expected="${word}" style="width:${widthCh}ch;" placeholder="(${word.length} ký tự)" autocomplete="off" />`;
+      }
+      return `<span class="story-highlight js-story-word" data-word="${word}" title="Nhấp để nghe phát âm">${word}</span>`;
+    });
+  }
+
+  function renderStoryOutput() {
+    const out = document.getElementById('story-output-box');
+    if (!out || !lastStoryResult) return;
+    out.classList.remove('hidden');
+    const plainStory = String(lastStoryResult.englishStory || '').replace(/\*\*/g, '');
+    out.innerHTML = `
+      <div class="panel-row-between gap-sm mb-sm">
+        <div>
+          <h3 class="section-sm-title">${escapeHtml(lastStoryResult.title || 'Nội dung Ngữ cảnh')}</h3>
+          <span class="badge badge-pos mt-xs">${escapeHtml(lastStoryResult.formatLabel || lastStoryResult.format || 'Truyện ngắn')} • ${escapeHtml(lastStoryResult.level || 'B2')}</span>
+        </div>
+        <div class="btn-row">
+          <button id="btn-story-speak-all" class="btn btn-secondary btn-xs" type="button">Nghe cả bài</button>
+          <button id="btn-story-cloze-toggle" class="btn btn-soft btn-xs" type="button">${storyClozeActive ? 'Hiện lại đáp án' : 'Luyện điền từ'}</button>
+        </div>
+      </div>
+      <div class="story-prose-box">${formatHighlightedStory(lastStoryResult.englishStory, storyClozeActive)}</div>
+      ${storyClozeActive ? `
+        <div class="panel-row-between mt-xs mb-sm">
+          <span id="story-cloze-score" class="muted-label">Điền vào các ô trống rồi nhấn kiểm tra.</span>
+          <button id="btn-story-cloze-check" class="btn btn-primary btn-xs" type="button">Chấm bài điền từ</button>
+        </div>
+      ` : ''}
+      <div class="vocab-mnemonic mt-sm">
+        <strong>Bản dịch &amp; Diễn giải:</strong><br/>
+        ${escapeHtml(lastStoryResult.vietnameseTranslation).replace(/\n/g, '<br/>')}
+      </div>
+      ${lastStoryResult.tip ? `<div class="muted-label mt-xs">${escapeHtml(lastStoryResult.tip)}</div>` : ''}
+    `;
+
+    document.getElementById('btn-story-speak-all')?.addEventListener('click', () => speakText(plainStory, 0.92));
+    document.getElementById('btn-story-cloze-toggle')?.addEventListener('click', () => {
+      storyClozeActive = !storyClozeActive;
+      renderStoryOutput();
+    });
+    document.getElementById('btn-story-cloze-check')?.addEventListener('click', () => {
+      const inputs = out.querySelectorAll('.story-cloze-input');
+      let correct = 0;
+      inputs.forEach(inp => {
+        const expected = (inp.dataset.expected || '').trim().toLowerCase();
+        const actual = inp.value.trim().toLowerCase();
+        const ok = actual === expected;
+        inp.classList.toggle('is-correct', ok);
+        inp.classList.toggle('is-wrong', !ok);
+        if (ok) correct++;
+        else inp.title = `Đáp án đúng: ${inp.dataset.expected}`;
+      });
+      const scoreEl = document.getElementById('story-cloze-score');
+      if (scoreEl) {
+        scoreEl.textContent = correct === inputs.length
+          ? `Xuất sắc! Đúng ${correct}/${inputs.length} ô trống.`
+          : `Đúng ${correct}/${inputs.length} ô. Rê chuột vào ô đỏ để xem đáp án đúng.`;
+      }
+    });
   }
 
   async function handleGenerateStory() {
     const chosenWords = state.words.filter(w => state.storySelectedIds.has(w.id));
     if (chosenWords.length === 0) {
-      showToast('⚠️ Hãy chọn ít nhất 1 từ vựng để tạo truyện!');
+      showToast('Hãy chọn ít nhất 1 từ vựng để tạo nội dung!');
       return;
     }
-    const topic = document.getElementById('story-topic-input').value.trim() || 'Học tập & Công nghệ';
+    const topic = document.getElementById('story-topic-input').value.trim() || 'Học tập & Đời sống';
+    const format = document.getElementById('story-format-select')?.value || 'story';
+    const level = document.getElementById('story-level-select')?.value || 'B2';
     const btn = document.getElementById('btn-generate-story');
-    const out = document.getElementById('story-output-box');
 
     btn.disabled = true;
-    btn.textContent = '⏳ AI đang sáng tác truyện song ngữ...';
+    btn.textContent = 'AI đang sáng tác...';
     try {
-      const res = await window.VocabAIEngine.generateContextualStory(chosenWords, topic);
-      out.classList.remove('hidden');
-      out.innerHTML = `
-        <h3 style="font-size:1.05rem;margin-bottom:8px;">${escapeHtml(res.title || 'Câu chuyện Ngữ cảnh')}</h3>
-        <div style="font-size:0.95rem;line-height:1.7;margin-bottom:12px;">${formatHighlightedStory(res.englishStory)}</div>
-        <div class="vocab-mnemonic" style="margin-bottom:10px;">
-          <strong>🇻🇳 Bản dịch &amp; Diễn giải:</strong><br/>
-          ${escapeHtml(res.vietnameseTranslation)}
-        </div>
-        ${res.tip ? `<div style="font-size:0.82rem;color:var(--text-muted);">${escapeHtml(res.tip)}</div>` : ''}
-      `;
+      lastStoryResult = await window.VocabAIEngine.generateContextualStory(chosenWords, topic, { format, level });
+      storyClozeActive = false;
+      renderStoryOutput();
     } catch (err) {
-      showToast(`❌ ${err.message}`);
+      showToast(`Lỗi: ${err.message}`);
     } finally {
       btn.disabled = false;
-      btn.textContent = '✨ AI Viết Truyện Ngữ Cảnh';
+      btn.textContent = 'AI Sáng Tác Nội Dung Ngữ Cảnh';
     }
   }
 
@@ -1015,38 +1129,352 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
     const wordObj = state.words.find(w => w.id === id) || state.words[0];
     const sentence = document.getElementById('tutor-sentence-input').value.trim();
     if (!sentence) {
-      showToast('⚠️ Hãy viết 1 câu tiếng Anh trước khi chấm điểm!');
+      showToast('Hãy viết 1 câu tiếng Anh trước khi chấm điểm!');
       return;
     }
 
     const btn = document.getElementById('btn-evaluate-sentence');
     const out = document.getElementById('tutor-output-box');
     btn.disabled = true;
-    btn.textContent = '⏳ Gia sư AI đang chấm câu...';
+    btn.textContent = 'Gia sư AI đang phân tích...';
 
     try {
       const res = await window.VocabAIEngine.evaluateUserSentence(wordObj, sentence);
       markWordRecentlyStudied(wordObj.id, 'Gia sư AI đặt câu', res.score >= 70 ? 'good' : 'need_review');
       out.classList.remove('hidden');
       const badgeColor = res.score >= 80 ? 'badge-status-mastered' : 'badge-status-learning';
+      const subs = res.subScores || { grammar: res.score, lexical: res.score, fluency: res.score };
+      const corrections = Array.isArray(res.corrections) ? res.corrections : [];
+      const b2 = res.levelUpgrades?.b2 || res.correctedSentence || sentence;
+      const c1 = res.levelUpgrades?.c1 || res.improvedSentence || sentence;
+
       out.innerHTML = `
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-          <span class="badge ${badgeColor}" style="font-size:0.88rem;padding:5px 12px;">🏆 Điểm AI: ${res.score}/100 — ${escapeHtml(res.verdict)}</span>
-          <button class="btn-icon js-speak-word" data-word="${escapeHtml(res.improvedSentence)}" title="Nghe câu gợi ý" type="button">🔊</button>
+        <div class="panel-row-between gap-sm mb-sm">
+          <span class="badge ${badgeColor}" style="font-size:0.86rem;padding:5px 12px;">Điểm AI: ${res.score}/100 — ${escapeHtml(res.verdict)}</span>
+          <button class="btn-icon js-speak-word" data-word="${escapeHtml(c1)}" title="Nghe câu C1" type="button">${UI_ICONS.speak}</button>
         </div>
-        <p style="font-size:0.9rem;margin-bottom:10px;">${escapeHtml(res.feedback)}</p>
-        <div class="vocab-mnemonic">
-          <strong>✨ Câu gợi ý chuẩn C1:</strong><br/>
-          <em>"${escapeHtml(res.improvedSentence)}"</em>
+
+        <div class="subscore-bars mb-sm">
+          <div class="subscore-item"><span>Ngữ pháp</span><div class="subscore-track"><div class="subscore-fill" style="width:${subs.grammar}%"></div></div><strong>${subs.grammar}</strong></div>
+          <div class="subscore-item"><span>Từ vựng</span><div class="subscore-track"><div class="subscore-fill" style="width:${subs.lexical}%"></div></div><strong>${subs.lexical}</strong></div>
+          <div class="subscore-item"><span>Độ tự nhiên</span><div class="subscore-track"><div class="subscore-fill" style="width:${subs.fluency}%"></div></div><strong>${subs.fluency}</strong></div>
+        </div>
+
+        <p style="font-size:0.88rem;margin-bottom:10px;">${escapeHtml(res.feedback)}</p>
+
+        ${corrections.length > 0 ? `
+          <div class="corrections-list mb-sm">
+            ${corrections.map(c => `<div class="correction-item"><strong>${escapeHtml(c.issue)}:</strong> ${escapeHtml(c.fix)}</div>`).join('')}
+          </div>
+        ` : ''}
+
+        <div class="upgrade-tiers-grid">
+          <div class="upgrade-tier-card">
+            <div class="panel-row-between"><strong>Câu đã sửa chuẩn</strong><button class="btn-icon js-speak-word" data-word="${escapeHtml(res.correctedSentence || sentence)}" aria-label="Nghe câu đã sửa" type="button">${UI_ICONS.speak}</button></div>
+            <p>"${escapeHtml(res.correctedSentence || sentence)}"</p>
+          </div>
+          <div class="upgrade-tier-card">
+            <div class="panel-row-between"><strong>Nâng cấp B2 Tự nhiên</strong><button class="btn-icon js-speak-word" data-word="${escapeHtml(b2)}" aria-label="Nghe câu B2" type="button">${UI_ICONS.speak}</button></div>
+            <p>"${escapeHtml(b2)}"</p>
+          </div>
+          <div class="upgrade-tier-card upgrade-tier-gold">
+            <div class="panel-row-between"><strong>Nâng cấp C1 Học thuật</strong><button class="btn-icon js-speak-word" data-word="${escapeHtml(c1)}" aria-label="Nghe câu C1" type="button">${UI_ICONS.speak}</button></div>
+            <p>"${escapeHtml(c1)}"</p>
+          </div>
         </div>
       `;
     } catch (err) {
-      showToast(`❌ ${err.message}`);
+      showToast(`Lỗi: ${err.message}`);
     } finally {
       btn.disabled = false;
-      btn.textContent = '✨ AI Chấm Điểm & Góp Ý';
+      btn.textContent = 'AI Chấm Điểm & Phân Tích 3 Tiêu Chí';
     }
   }
+
+  // ---- ROLEPLAY CONVERSATION ----
+  function pickMissionWords() {
+    const deckVal = document.getElementById('rp-deck-select')?.value || 'all';
+    const pool = getWordsByDeck(deckVal).filter(w => w && w.word);
+    return shuffleArray(pool).slice(0, Math.min(3, pool.length));
+  }
+
+  function renderRoleplayMissions() {
+    const box = document.getElementById('rp-mission-chips');
+    const score = document.getElementById('rp-mission-score');
+    if (box) {
+      box.innerHTML = rpMissionWords.map(w => {
+        const done = rpUsedSet.has(w.word);
+        return `<span class="rp-mission-chip ${done ? 'done' : ''}" title="${escapeHtml(w.meaning)}">${done ? '✓ ' : ''}${escapeHtml(w.word)}</span>`;
+      }).join('');
+    }
+    if (score) {
+      score.innerHTML = `Nhiệm vụ: <strong>${rpUsedSet.size}/${rpMissionWords.length}</strong>`;
+    }
+  }
+
+  function appendRoleplayBubble(entry) {
+    const log = document.getElementById('rp-chat-log');
+    if (!log) return;
+    const isUser = entry.role === 'user';
+    const div = document.createElement('div');
+    div.className = `rp-bubble ${isUser ? 'rp-user' : 'rp-ai'}`;
+    div.innerHTML = isUser
+      ? `
+        <div class="rp-bubble-head"><strong>Bạn</strong></div>
+        <div class="rp-bubble-text">${escapeHtml(entry.text)}</div>
+      `
+      : `
+        <div class="rp-bubble-head">
+          <strong>${escapeHtml(entry.partnerName || 'AI Partner')}</strong>
+          <button class="btn-icon js-speak-word" data-word="${escapeHtml(entry.text)}" title="Nghe phát âm" type="button" style="width:28px;height:28px;">${UI_ICONS.speak}</button>
+        </div>
+        <div class="rp-bubble-text">${escapeHtml(entry.text)}</div>
+        ${entry.vi ? `<div class="rp-bubble-vi">${escapeHtml(entry.vi)}</div>` : ''}
+        ${entry.coachTip ? `<div class="rp-coach-note">${escapeHtml(entry.coachTip)}${entry.betterSaying ? `<div class="mt-xs"><em>Gợi ý tự nhiên hơn:</em> "${escapeHtml(entry.betterSaying)}"</div>` : ''}</div>` : ''}
+      `;
+    log.appendChild(div);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  async function startNewRoleplaySession() {
+    rpHistory = [];
+    rpUsedSet = new Set();
+    rpMissionWords = pickMissionWords();
+    renderRoleplayMissions();
+    const log = document.getElementById('rp-chat-log');
+    if (log) log.innerHTML = '';
+    document.getElementById('rp-hint-box')?.classList.add('hidden');
+
+    const scenarioId = document.getElementById('rp-scenario-select')?.value || 'cafe';
+    const openTurn = await window.VocabAIEngine.generateRoleplayTurn(scenarioId, [], '', rpMissionWords);
+    const entry = { role: 'ai', partnerName: openTurn.partnerName, text: openTurn.aiReplyEn, vi: openTurn.aiReplyVi, coachTip: openTurn.coachTip };
+    rpHistory.push(entry);
+    appendRoleplayBubble(entry);
+    const hintBox = document.getElementById('rp-hint-box');
+    if (hintBox && openTurn.followUpHint) hintBox.dataset.hint = openTurn.followUpHint;
+  }
+
+  async function handleRoleplaySend() {
+    const inp = document.getElementById('rp-user-input');
+    const sendBtn = document.getElementById('btn-rp-send');
+    const text = (inp?.value || '').trim();
+    if (!text) return;
+
+    const userEntry = { role: 'user', text };
+    rpHistory.push(userEntry);
+    appendRoleplayBubble(userEntry);
+    inp.value = '';
+    sendBtn.disabled = true;
+    sendBtn.textContent = '...';
+
+    try {
+      const scenarioId = document.getElementById('rp-scenario-select')?.value || 'cafe';
+      const reply = await window.VocabAIEngine.generateRoleplayTurn(scenarioId, rpHistory, text, rpMissionWords);
+      (reply.usedMissions || []).forEach(w => rpUsedSet.add(w));
+      renderRoleplayMissions();
+      const aiEntry = {
+        role: 'ai',
+        partnerName: reply.partnerName,
+        text: reply.aiReplyEn,
+        vi: reply.aiReplyVi,
+        coachTip: reply.coachTip,
+        betterSaying: reply.betterSaying
+      };
+      rpHistory.push(aiEntry);
+      appendRoleplayBubble(aiEntry);
+      const hintBox = document.getElementById('rp-hint-box');
+      if (hintBox && reply.followUpHint) hintBox.dataset.hint = reply.followUpHint;
+    } catch (err) {
+      showToast(`Lỗi: ${err.message}`);
+    } finally {
+      sendBtn.disabled = false;
+      sendBtn.textContent = 'Gửi';
+    }
+  }
+
+  // ---- 360° LEXICAL MAP & AI DIAGNOSTIC WORKOUT ----
+  async function handleLexicalExplore(customWord) {
+    const inp = document.getElementById('lex-search-input');
+    const query = String(customWord !== undefined ? customWord : (inp?.value || '')).trim();
+    if (!query) {
+      showToast('Hãy nhập 1 từ hoặc cụm từ tiếng Anh để phân tích 360°!');
+      return;
+    }
+    if (inp) inp.value = query;
+    const btn = document.getElementById('btn-lex-analyze');
+    const out = document.getElementById('lex-output-box');
+    btn.disabled = true;
+    btn.textContent = 'Đang phân tích...';
+
+    try {
+      const existing = state.words.find(w => w.word.toLowerCase() === query.toLowerCase()) || null;
+      const map = await window.VocabAIEngine.exploreWordDeep(query, existing);
+      out.classList.remove('hidden');
+      const alreadySaved = Boolean(existing);
+
+      out.innerHTML = `
+        <div class="panel-row-between gap-sm mb-sm">
+          <div>
+            <span class="vocab-word">${escapeHtml(map.word)}</span>
+            <span class="vocab-ipa" style="margin-left:8px;">${escapeHtml(map.ipa || '')}</span>
+            <div class="inline-cluster mt-xs">
+              <span class="badge badge-pos">${escapeHtml(map.pos || 'vocab')}</span>
+              <span class="badge badge-level">${escapeHtml(map.level || 'B2')}</span>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn-icon js-speak-word" data-word="${escapeHtml(map.word)}" aria-label="Nghe phát âm từ" type="button">${UI_ICONS.speak}</button>
+            ${alreadySaved
+              ? '<span class="badge badge-status-mastered">Đã có trong Kho</span>'
+              : `<button id="btn-lex-save-word" class="btn btn-soft btn-xs" type="button">+ Lưu vào Kho</button>`}
+          </div>
+        </div>
+        <div class="vocab-meaning mb-sm">${escapeHtml(map.meaning || '')}</div>
+
+        <div class="lex-section">
+          <div class="lex-title">Họ từ (Word Family)</div>
+          <div class="lex-chip-row">
+            ${(map.wordFamily || []).map(f => `<span class="lex-chip"><strong>${escapeHtml(f.form)}</strong> <em>(${escapeHtml(f.pos)})</em></span>`).join('')}
+          </div>
+        </div>
+
+        <div class="lex-section">
+          <div class="lex-title">Collocations hay dùng</div>
+          <div class="lex-chip-row">
+            ${(map.collocations || []).map(c => `<button class="lex-chip lex-chip-btn js-speak-word" data-word="${escapeHtml(c)}" type="button">${escapeHtml(c)}</button>`).join('')}
+          </div>
+        </div>
+
+        ${(map.synonyms?.length || map.antonyms?.length) ? `
+          <div class="lex-section">
+            <div class="lex-title">Đồng nghĩa &amp; Trái nghĩa</div>
+            <div class="lex-chip-row">
+              ${(map.synonyms || []).map(s => `<button class="lex-chip lex-chip-syn js-lex-jump" data-word="${escapeHtml(s)}" type="button">≈ ${escapeHtml(s)}</button>`).join('')}
+              ${(map.antonyms || []).map(a => `<button class="lex-chip lex-chip-ant js-lex-jump" data-word="${escapeHtml(a)}" type="button">≠ ${escapeHtml(a)}</button>`).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="lex-section">
+          <div class="lex-title">3 Ví dụ đa ngữ cảnh</div>
+          ${(map.examples || []).map(ex => `
+            <div class="lex-example-item">
+              <div class="panel-row-between"><span class="badge badge-level">${escapeHtml(ex.context)}</span><button class="btn-icon js-speak-word" data-word="${escapeHtml(ex.en)}" aria-label="Nghe câu ví dụ" type="button" style="width:26px;height:26px;">${UI_ICONS.speak}</button></div>
+              <div class="mt-xs" style="font-size:0.86rem;">"${escapeHtml(ex.en)}"</div>
+              <div class="muted-label">${escapeHtml(ex.vi)}</div>
+            </div>
+          `).join('')}
+        </div>
+
+        ${map.usageNote ? `<div class="vocab-mnemonic mt-xs">${escapeHtml(map.usageNote)}</div>` : ''}
+      `;
+
+      document.getElementById('btn-lex-save-word')?.addEventListener('click', (ev) => {
+        state.words.unshift({
+          id: uid(),
+          word: map.word,
+          ipa: map.ipa || '',
+          pos: map.pos || 'vocab',
+          level: map.level || 'B2',
+          meaning: map.meaning || '',
+          example: map.examples?.[0]?.en || '',
+          mnemonic: '',
+          deck: 'AI 360° Saved',
+          status: 'new',
+          reps: 0,
+          interval: 0,
+          nextReview: Date.now(),
+          recentlyStudiedAt: Date.now(),
+          lastStudyMode: 'Bản đồ AI 360°',
+          lastStudyResult: 'good'
+        });
+        saveState();
+        syncAllDeckDropdowns();
+        ev.currentTarget.outerHTML = '<span class="badge badge-status-mastered">Đã lưu!</span>';
+        showToast(`Đã lưu "${map.word}" vào bộ "AI 360° Saved"!`);
+      });
+    } catch (err) {
+      showToast(`Lỗi: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Phân Tích';
+    }
+  }
+
+  function renderCoachDiagnostic() {
+    const box = document.getElementById('coach-diagnostic-box');
+    if (!box) return;
+    const due = state.words.filter(isWordDue).length;
+    const unmastered = state.words.filter(w => w.status !== 'mastered').length;
+    const weakRecent = state.words.filter(w => w.lastStudyResult === 'need_review').length;
+    box.innerHTML = `
+      <strong>Chẩn đoán nhanh kho từ (${state.words.length} từ):</strong><br/>
+      • Cần ôn hôm nay: <strong>${due}</strong> • Chưa thuộc: <strong>${unmastered}</strong> • Vừa trả lời sai: <strong>${weakRecent}</strong>
+    `;
+  }
+
+  async function handleGenerateWorkout() {
+    const deckVal = document.getElementById('coach-deck-select')?.value || 'all';
+    const count = Number(document.getElementById('coach-qcount-select')?.value || 6);
+    const pool = getWordsByDeck(deckVal);
+    const box = document.getElementById('coach-workout-box');
+    const items = await window.VocabAIEngine.generateSmartPracticeSet(pool, { count });
+    if (items.length === 0) {
+      showToast('Bộ từ này chưa có đủ dữ liệu để tạo bài tập!');
+      return;
+    }
+    coachWorkoutItems = items;
+    coachWorkoutScore = 0;
+    box.classList.remove('hidden');
+    box.innerHTML = `
+      <div class="panel-row-between mb-sm">
+        <span class="badge badge-pos">Đề luyện cá nhân hóa • ${items.length} câu</span>
+        <span id="coach-score-label" class="muted-counter">Đúng: 0 / ${items.length}</span>
+      </div>
+      <div class="workout-list">
+        ${items.map((q, idx) => `
+          <div class="workout-q-card" data-wq-idx="${idx}">
+            <div class="panel-row-between mb-xs">
+              <span class="badge badge-level">Câu ${idx + 1} • ${q.type === 'cloze_mcq' ? 'Điền ngữ cảnh' : q.type === 'meaning_match' ? 'Chọn nghĩa' : 'Tự gõ từ'}</span>
+            </div>
+            <div style="font-size:0.9rem;font-weight:600;margin-bottom:4px;">${escapeHtml(q.prompt)}</div>
+            ${q.subHint ? `<div class="muted-label mb-xs">${escapeHtml(q.subHint)}</div>` : ''}
+            ${q.type === 'active_typing' ? `
+              <div class="input-action-row">
+                <input class="input js-wq-input" data-wq-idx="${idx}" type="text" placeholder="Gõ đáp án..." autocomplete="off" />
+                <button class="btn btn-soft btn-xs btn-nowrap js-wq-check" data-wq-idx="${idx}" type="button">Chấm</button>
+              </div>
+            ` : `
+              <div class="quiz-options" style="margin-top:8px;">
+                ${q.options.map(opt => `<button class="quiz-option-btn js-wq-opt" data-wq-idx="${idx}" data-val="${escapeHtml(opt)}" type="button">${escapeHtml(opt)}</button>`).join('')}
+              </div>
+            `}
+            <div class="status-banner info hidden js-wq-fb mt-xs" style="margin-bottom:0;"></div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  function gradeWorkoutQuestion(idx, chosenVal) {
+    const q = coachWorkoutItems[idx];
+    const card = document.querySelector(`.workout-q-card[data-wq-idx="${idx}"]`);
+    if (!q || !card || card.dataset.graded === '1') return;
+    card.dataset.graded = '1';
+
+    const ok = String(chosenVal || '').trim().toLowerCase() === String(q.answer || '').trim().toLowerCase();
+    if (ok) coachWorkoutScore++;
+    markWordRecentlyStudied(q.wordId, 'AI Workout', ok ? 'good' : 'need_review');
+
+    const fb = card.querySelector('.js-wq-fb');
+    if (fb) {
+      fb.className = `status-banner ${ok ? 'success' : 'error'} js-wq-fb mt-xs`;
+      fb.textContent = `${ok ? 'Chính xác!' : `Chưa đúng (đáp án: "${q.answer}").`} ${q.explanationVi}`;
+    }
+    const sc = document.getElementById('coach-score-label');
+    if (sc) sc.textContent = `Đúng: ${coachWorkoutScore} / ${coachWorkoutItems.length}`;
+  }
+
 
   // ================= SHARED: QUESTION TRANSLATION & MUST-LEARN VOCAB =================
   function isWordInBank(wordStr) {
@@ -2062,7 +2490,7 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
     const s = window.VocabAIEngine.getSettings();
     document.getElementById('ai-provider-select').value = s.provider || 'smart-local';
     document.getElementById('ai-api-key-input').value = s.apiKey || '';
-    document.getElementById('ai-model-input').value = s.model || 'gemini-4-hydrogen';
+    document.getElementById('ai-model-input').value = s.model || 'gemini-2.5-flash';
     document.getElementById('ai-baseurl-input').value = s.baseUrl || 'https://api.openai.com/v1';
     document.getElementById('ai-test-result').classList.add('hidden');
     toggleAIProviderFields();
@@ -2078,7 +2506,7 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
 
     const modelInput = document.getElementById('ai-model-input');
     if (provider === 'gemini' && modelInput.value.startsWith('gpt-')) {
-      modelInput.value = 'gemini-4-hydrogen';
+      modelInput.value = 'gemini-2.5-flash';
     } else if (provider === 'openai' && modelInput.value.startsWith('gemini-')) {
       modelInput.value = 'gpt-4o-mini';
     }
@@ -2220,6 +2648,15 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
             }
           }
         });
+        return;
+      }
+
+      const exploreBtn = e.target.closest('.js-explore-word-card');
+      if (exploreBtn) {
+        const targetWord = exploreBtn.dataset.word;
+        switchTab('ai-studio');
+        switchAIStudioTab('lexical');
+        handleLexicalExplore(targetWord);
         return;
       }
 
@@ -2860,9 +3297,127 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
       else state.storySelectedIds.add(id);
       chip.classList.toggle('selected', state.storySelectedIds.has(id));
     });
+    document.querySelectorAll('[data-studio-tab]').forEach(btn => {
+      btn.addEventListener('click', () => switchAIStudioTab(btn.dataset.studioTab));
+    });
+    document.getElementById('btn-studio-open-config')?.addEventListener('click', openAISettingsModal);
+    document.getElementById('story-deck-filter')?.addEventListener('change', () => {
+      state.storySelectedIds.clear();
+      renderStoryWordChips();
+    });
+    document.getElementById('btn-story-random')?.addEventListener('click', () => {
+      const pool = getWordsByDeck(document.getElementById('story-deck-filter')?.value || 'all');
+      state.storySelectedIds = new Set(shuffleArray(pool).slice(0, 5).map(w => w.id));
+      renderStoryWordChips();
+    });
+    document.getElementById('btn-story-due')?.addEventListener('click', () => {
+      const pool = getWordsByDeck(document.getElementById('story-deck-filter')?.value || 'all').filter(isWordDue);
+      const srcPool = pool.length > 0 ? pool : state.words;
+      state.storySelectedIds = new Set(shuffleArray(srcPool).slice(0, 5).map(w => w.id));
+      renderStoryWordChips();
+    });
+    document.getElementById('btn-story-clear')?.addEventListener('click', () => {
+      state.storySelectedIds.clear();
+      renderStoryWordChips();
+    });
     document.getElementById('btn-generate-story').addEventListener('click', handleGenerateStory);
+
+    document.getElementById('tutor-deck-filter')?.addEventListener('change', renderTutorWordOptions);
     document.getElementById('tutor-word-select').addEventListener('change', updateTutorWordInfo);
+    document.getElementById('btn-tutor-prompt-idea')?.addEventListener('click', () => {
+      const id = document.getElementById('tutor-word-select').value;
+      const w = state.words.find(x => x.id === id) || state.words[0];
+      const box = document.getElementById('tutor-prompt-box');
+      if (!w || !box) return;
+      const idea = window.VocabAIEngine.generateWritingPromptIdea(w);
+      box.classList.remove('hidden');
+      box.innerHTML = `<strong>Thử thách:</strong> ${escapeHtml(idea.situation)}<div class="mt-xs"><em>Mẫu mở đầu:</em> ${escapeHtml(idea.starters[0])}</div>`;
+    });
     document.getElementById('btn-evaluate-sentence').addEventListener('click', handleEvaluateSentence);
+
+    // Roleplay Events
+    document.getElementById('btn-rp-new-session')?.addEventListener('click', startNewRoleplaySession);
+    document.getElementById('rp-scenario-select')?.addEventListener('change', startNewRoleplaySession);
+    document.getElementById('btn-rp-send')?.addEventListener('click', handleRoleplaySend);
+    document.getElementById('rp-user-input')?.addEventListener('keydown', e => {
+      if (e.key === 'Enter') handleRoleplaySend();
+    });
+    document.getElementById('btn-rp-hint')?.addEventListener('click', () => {
+      const box = document.getElementById('rp-hint-box');
+      if (!box) return;
+      const show = box.classList.contains('hidden');
+      box.classList.toggle('hidden', !show);
+      if (show) box.textContent = `Gợi ý: ${box.dataset.hint || 'Hãy trả lời ngắn gọn bằng 1–2 câu tiếng Anh tự nhiên.'}`;
+    });
+    document.getElementById('btn-rp-mic')?.addEventListener('click', () => {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      const micBtn = document.getElementById('btn-rp-mic');
+      if (!SR) {
+        showToast('Trình duyệt hiện tại chưa hỗ trợ nhập giọng nói (SpeechRecognition).');
+        return;
+      }
+      if (rpRecognition) {
+        try { rpRecognition.stop(); } catch (_) {}
+        rpRecognition = null;
+        micBtn?.classList.remove('recording');
+        return;
+      }
+      const rec = new SR();
+      rpRecognition = rec;
+      rec.lang = 'en-US';
+      rec.interimResults = false;
+      micBtn?.classList.add('recording');
+      rec.onresult = (ev) => {
+        const transcript = ev.results?.[0]?.[0]?.transcript || '';
+        const inp = document.getElementById('rp-user-input');
+        if (inp && transcript) inp.value = transcript;
+      };
+      rec.onerror = () => showToast('Không thu được giọng nói. Hãy kiểm tra quyền micro.');
+      rec.onend = () => {
+        rpRecognition = null;
+        micBtn?.classList.remove('recording');
+      };
+      rec.start();
+    });
+
+    // Lexical 360° & AI Workout Events
+    document.getElementById('btn-lex-analyze')?.addEventListener('click', () => handleLexicalExplore());
+    document.getElementById('lex-search-input')?.addEventListener('keydown', e => {
+      if (e.key === 'Enter') handleLexicalExplore();
+    });
+    document.getElementById('btn-lex-random')?.addEventListener('click', () => {
+      if (state.words.length === 0) return;
+      const w = state.words[Math.floor(Math.random() * state.words.length)];
+      handleLexicalExplore(w.word);
+    });
+    document.getElementById('lex-output-box')?.addEventListener('click', e => {
+      const jump = e.target.closest('.js-lex-jump');
+      if (jump) handleLexicalExplore(jump.dataset.word);
+    });
+    document.getElementById('btn-gen-ai-workout')?.addEventListener('click', handleGenerateWorkout);
+    document.getElementById('coach-workout-box')?.addEventListener('click', e => {
+      const opt = e.target.closest('.js-wq-opt');
+      if (opt) {
+        const idx = Number(opt.dataset.wqIdx);
+        const val = opt.dataset.val;
+        const card = opt.closest('.workout-q-card');
+        const q = coachWorkoutItems[idx];
+        opt.classList.add(val === q.answer ? 'correct' : 'wrong');
+        card?.querySelectorAll('.js-wq-opt').forEach(b => {
+          b.disabled = true;
+          if (b.dataset.val === q.answer) b.classList.add('correct');
+        });
+        gradeWorkoutQuestion(idx, val);
+        return;
+      }
+      const chk = e.target.closest('.js-wq-check');
+      if (chk) {
+        const idx = Number(chk.dataset.wqIdx);
+        const inp = chk.parentElement.querySelector('.js-wq-input');
+        chk.disabled = true;
+        gradeWorkoutQuestion(idx, inp?.value || '');
+      }
+    });
 
     // ================= AUTH & CLOUD DATABASE MODAL =================
     let authFormMode = 'login'; // 'login' | 'register'
@@ -3071,6 +3626,17 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
       document.getElementById('ai-settings-modal').classList.remove('open');
     });
     document.getElementById('ai-provider-select').addEventListener('change', toggleAIProviderFields);
+    document.getElementById('ai-preset-pills')?.addEventListener('click', e => {
+      const pill = e.target.closest('.ai-preset-pill');
+      if (!pill) return;
+      const preset = window.VocabAIEngine.PROVIDER_PRESETS?.[pill.dataset.preset];
+      if (!preset) return;
+      document.getElementById('ai-provider-select').value = preset.provider;
+      document.getElementById('ai-model-input').value = preset.model;
+      if (preset.baseUrl) document.getElementById('ai-baseurl-input').value = preset.baseUrl;
+      document.querySelectorAll('.ai-preset-pill').forEach(p => p.classList.toggle('active', p === pill));
+      toggleAIProviderFields();
+    });
 
     document.getElementById('btn-test-ai').addEventListener('click', async () => {
       const resEl = document.getElementById('ai-test-result');
@@ -3087,7 +3653,9 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
       window.VocabAIEngine.saveSettings(readModalAISettings());
       updateHeaderStats();
       document.getElementById('ai-settings-modal').classList.remove('open');
-      showToast(`⚙️ Đã lưu cấu hình: ${window.VocabAIEngine.getActiveModeLabel()}`);
+      const studioPill = document.getElementById('studio-engine-pill');
+      if (studioPill) studioPill.textContent = window.VocabAIEngine.getActiveModeLabel();
+      showToast(`Đã lưu cấu hình: ${window.VocabAIEngine.getActiveModeLabel()}`);
     });
   }
 

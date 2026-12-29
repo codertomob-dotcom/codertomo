@@ -10,10 +10,18 @@
 
   const STORAGE_KEY = 'vocabai_ai_settings_v1';
 
+  const PROVIDER_PRESETS = {
+    'smart-local': { label: 'Smart Local Hybrid', provider: 'smart-local', model: 'hybrid-local-v2', baseUrl: '' },
+    'gemini-flash': { label: 'Gemini 2.5 Flash', provider: 'gemini', model: 'gemini-2.5-flash', baseUrl: '' },
+    'groq-llama': { label: 'Groq Llama 3.3', provider: 'openai', model: 'llama-3.3-70b-versatile', baseUrl: 'https://api.groq.com/openai/v1' },
+    'openrouter-free': { label: 'OpenRouter Free', provider: 'openai', model: 'meta-llama/llama-3.3-70b-instruct:free', baseUrl: 'https://openrouter.ai/api/v1' },
+    'openai-mini': { label: 'OpenAI GPT-4o-mini', provider: 'openai', model: 'gpt-4o-mini', baseUrl: 'https://api.openai.com/v1' }
+  };
+
   const DEFAULT_SETTINGS = {
     provider: 'smart-local', // 'smart-local' | 'gemini' | 'openai'
     apiKey: '',
-    model: 'gemini-4-hydrogen',
+    model: 'gemini-2.5-flash',
     baseUrl: 'https://api.openai.com/v1'
   };
 
@@ -406,7 +414,7 @@
 
   function normalizeGeminiModel(modelStr) {
     const m = (modelStr || '').trim();
-    if (!m || /^gemini-(1\.5|2\.0|2\.5)/i.test(m)) return 'gemini-4-hydrogen';
+    if (!m) return 'gemini-2.5-flash';
     return m;
   }
 
@@ -449,7 +457,7 @@
     if (s.provider === 'openai' && s.apiKey.trim()) {
       return `✨ Cloud AI (${s.model || 'gpt-4o-mini'})`;
     }
-    return '⚡ Smart Local AI (Sẵn sàng)';
+    return '⚡ Smart Local Hybrid v2';
   }
 
   function parseJsonSafely(text) {
@@ -474,44 +482,62 @@
 
     if (s.provider === 'gemini') {
       const model = normalizeGeminiModel(s.model);
-      const url = 'https://generativelanguage.googleapis.com/v1/interactions';
-      const body = {
-        model,
-        system_instruction: systemPrompt,
-        input: userPrompt,
-        store: false
-      };
-      if (expectJson) {
-        body.response_format = {
-          type: 'text',
-          mime_type: 'application/json'
-        };
-      }
-      const resp = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey
-        },
-        body: JSON.stringify(body)
-      });
-      if (!resp.ok) {
-        const errData = await resp.json().catch(() => ({}));
-        const msg = errData?.error?.message || errData?.errors?.[0]?.message || `Gemini Interactions HTTP ${resp.status}`;
-        throw new Error(msg);
-      }
-      const data = await resp.json();
-      const steps = Array.isArray(data?.steps) ? data.steps : [];
-      const textParts = [];
-      for (const step of steps) {
-        if (step?.type === 'model_output' && Array.isArray(step.content)) {
-          for (const part of step.content) {
-            if (part?.type === 'text' && part.text) textParts.push(part.text);
-          }
+
+      async function callGeminiV1Beta(targetModel) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent`;
+        const resp = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+            generationConfig: expectJson
+              ? { temperature: 0.35, responseMimeType: 'application/json' }
+              : { temperature: 0.7 }
+          })
+        });
+        if (!resp.ok) {
+          const errData = await resp.json().catch(() => ({}));
+          const msg = errData?.error?.message || `Gemini HTTP ${resp.status}`;
+          throw new Error(msg);
         }
+        const data = await resp.json();
+        const text = (data?.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+        return expectJson ? parseJsonSafely(text) : text.trim();
       }
-      const text = textParts.join('') || data?.output_text || '';
-      return expectJson ? parseJsonSafely(text) : text.trim();
+
+      if (/^gemini-(4|3\.5)/i.test(model)) {
+        try {
+          const url = 'https://generativelanguage.googleapis.com/v1/interactions';
+          const body = { model, system_instruction: systemPrompt, input: userPrompt, store: false };
+          if (expectJson) body.response_format = { type: 'text', mime_type: 'application/json' };
+          const resp = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+            body: JSON.stringify(body)
+          });
+          if (resp.ok) {
+            const data = await resp.json();
+            const steps = Array.isArray(data?.steps) ? data.steps : [];
+            const textParts = [];
+            for (const step of steps) {
+              if (step?.type === 'model_output' && Array.isArray(step.content)) {
+                for (const part of step.content) {
+                  if (part?.type === 'text' && part.text) textParts.push(part.text);
+                }
+              }
+            }
+            const text = textParts.join('') || data?.output_text || '';
+            if (text) return expectJson ? parseJsonSafely(text) : text.trim();
+          }
+        } catch (_) { /* fall back to standard Gemini v1beta endpoint */ }
+        return callGeminiV1Beta('gemini-2.5-flash');
+      }
+
+      return callGeminiV1Beta(model);
     }
 
     if (s.provider === 'openai') {
@@ -603,26 +629,66 @@
     return { pos: 'noun/verb', level: w.length >= 9 ? 'C1' : 'B2' };
   }
 
-  function buildSmartMnemonic(word, meaning, pos) {
-    const w = word.toLowerCase();
-    const lemma = normalizeLemma(w);
-    if (LEXICAL_DB[lemma]?.mnemonic) return LEXICAL_DB[lemma].mnemonic;
+  const MNEMONIC_STRATEGIES = [
+    'âm thanh & tách vần liên tưởng',
+    'cấu trúc gốc từ / cụm từ',
+    'tình huống phim 5 giây',
+    'collocation & mẫu câu thực chiến',
+    'phản xạ đối chiếu & gợi nhớ chủ động'
+  ];
 
-    if (w.startsWith('un') || w.startsWith('in') || w.startsWith('im') || w.startsWith('ir')) {
-      const root = w.slice(2);
-      return `Tiền tố phủ định "${w.slice(0, 2)}-" + gốc "${root}" → gợi nhớ nghĩa "${meaning || 'trái ngược với gốc từ'}".`;
+  function buildSmartMnemonic(word, meaning, pos, variant = 0) {
+    const cleanW = String(word || '').trim();
+    const w = cleanW.toLowerCase();
+    const mText = meaning || cleanW;
+    const pText = pos || (/\s/.test(cleanW) ? 'phrase' : 'vocab');
+    const lemma = normalizeLemma(w);
+    const mode = ((Number(variant) || 0) % 5 + 5) % 5;
+
+    if (mode === 0) {
+      if (LEXICAL_DB[lemma]?.mnemonic) return `[Âm thanh] ${LEXICAL_DB[lemma].mnemonic}`;
+      const syllables = w.replace(/\s+/g, ' / ').match(/[aeiouy]+[^aeiouy\s]*|[^aeiouy\s]+/g) || [w];
+      return `[Âm thanh] Đọc chậm "${syllables.slice(0, 6).join('-')}" và hình dung âm vang gắn với cảnh "${mText}" để não bắt nhịp ngay.`;
     }
-    if (w.startsWith('re')) {
-      return `Tiền tố "re-" (lặp lại / quay lại) + "${w.slice(2)}" → liên tưởng hành động/trạng thái "${meaning || word}" lặp lại mạnh mẽ.`;
+
+    if (mode === 1) {
+      if (/\s/.test(cleanW)) {
+        const parts = cleanW.split(/\s+/);
+        return `[Cấu trúc cụm] Ghép "${parts[0]}" + "${parts.slice(1).join(' ')}" thành 1 khối nghĩa duy nhất: "${mText}" (đừng dịch rời từng chữ!).`;
+      }
+      if (/^(un|in|im|ir|dis)/.test(w) && w.length > 5) {
+        const pref = w.match(/^(un|in|im|ir|dis)/)[0];
+        return `[Cấu trúc từ] Tiền tố phủ định "${pref}-" + gốc "${w.slice(pref.length)}" → đảo chiều sang nghĩa "${mText}".`;
+      }
+      if (/^re/.test(w) && w.length > 5) {
+        return `[Cấu trúc từ] Tiền tố "re-" (lặp lại / quay lại) + "${w.slice(2)}" → tạo nên ý nghĩa "${mText}".`;
+      }
+      if (/(tion|sion|ment|ness|ity|ship|er|or|ist)$/.test(w)) {
+        const suf = w.match(/(tion|sion|ment|ness|ity|ship|er|or|ist)$/)[0];
+        return `[Cấu trúc từ] Hậu tố "-${suf}" báo hiệu danh từ/chủ thể → "${cleanW}" chỉ rõ "${mText}".`;
+      }
+      if (/(able|ible|ous|ful|less|ive|al|ic|ent|ant)$/.test(w)) {
+        const suf = w.match(/(able|ible|ous|ful|less|ive|al|ic|ent|ant)$/)[0];
+        return `[Cấu trúc từ] Hậu tố "-${suf}" đặc trưng tính từ → dùng để miêu tả tính chất "${mText}".`;
+      }
+      return `[Cấu trúc từ] Từ "${cleanW}" (${pText}) gồm ${cleanW.length} ký tự — chú ý nhóm nguyên âm "${(w.match(/[aeiouy]+/g) || ['-']).join('·')}" để tránh sai chính tả.`;
     }
-    if (w.startsWith('trans')) {
-      return `Tiền tố "trans-" (vượt qua / chuyển đổi) → hình dung sự dịch chuyển sang trạng thái "${meaning || word}".`;
+
+    if (mode === 2) {
+      return `[Tình huống 5s] Nhắm mắt 3 giây: tự tưởng tượng chính bạn đang trải qua cảnh "${mText}" và nói to 1 câu ngắn có chứa "${cleanW}"!`;
     }
-    if (w.endsWith('tion') || w.endsWith('ment')) {
-      return `Hậu tố danh từ "-${w.slice(-4)}" chỉ quá trình/kết quả → gắn từ "${word}" với hình ảnh thực tế của "${meaning || 'khái niệm này'}".`;
+
+    if (mode === 3) {
+      if (pText.includes('verb')) {
+        return `[Collocation] Đừng học lẻ "${cleanW}" — ghép ngay: "${cleanW} effectively" / "try to ${cleanW}" để nhớ nghĩa "${mText}" tự nhiên khi viết.`;
+      }
+      if (pText.includes('adj')) {
+        return `[Collocation] Đóng khung cụm: "very / remarkably ${cleanW}" + danh từ quen thuộc để biến "${mText}" thành phản xạ khi nói.`;
+      }
+      return `[Collocation] Đặt "${cleanW}" trong mẫu câu thực tế: "In daily life, ${cleanW} really matters (${mText})."`;
     }
-    const syllables = w.match(/[aeiouy]+[^aeiouy]*/g) || [w];
-    return `Tách âm "${syllables.join('-')}" (${pos || 'vocab'}) → đặt trong hình ảnh sống động gắn liền với nghĩa "${meaning || word}".`;
+
+    return `[Phản xạ nhanh] Khi gặp tình huống nói về "${mText}", hãy bật ngay từ khóa "${cleanW}" (${pText}) rồi nhẩm lại 1 từ gần nghĩa để khóa trí nhớ!`;
   }
 
   async function fetchPublicDictionaryHint(word) {
@@ -887,81 +953,221 @@ Trả về ĐÚNG MỘT MẢNG JSON các object có cấu trúc:
   }
 
   /**
-   * 3. Generate vivid mnemonic for a single word
+   * 3. Generate vivid mnemonic for a single word (5 rotating strategies!)
    */
-  async function generateMnemonic(wordObj) {
+  async function generateMnemonic(wordObj, options = {}) {
+    const prevIdx = typeof wordObj._mnemIdx === 'number' ? wordObj._mnemIdx : -1;
+    const nextIdx = typeof options.variant === 'number' ? options.variant : (prevIdx + 1) % 5;
+    wordObj._mnemIdx = nextIdx;
+    const strategy = MNEMONIC_STRATEGIES[nextIdx] || MNEMONIC_STRATEGIES[0];
+
     if (isCloudConfigured()) {
       try {
-        const sys = 'Bạn là chuyên gia siêu trí nhớ tiếng Anh. Hãy tạo 1 mẹo nhớ từ vựng (chiết tự gốc từ, âm thanh tương tự tiếng Việt hoặc hình ảnh liên tưởng hài hước) thật ngắn gọn (tối đa 2 câu) bằng tiếng Việt.';
-        const prompt = `Từ: "${wordObj.word}" (${wordObj.pos || ''}) — Nghĩa: "${wordObj.meaning || ''}"`;
+        const sys = `Bạn là chuyên gia siêu trí nhớ tiếng Anh. Hãy tạo 1 mẹo nhớ theo đúng chiến lược "${strategy}" bằng tiếng Việt, thật sắc sảo và ngắn gọn (tối đa 2 câu), mở đầu bằng nhãn ngắn trong ngoặc vuông.`;
+        const prompt = `Từ/Cụm: "${wordObj.word}" (${wordObj.pos || ''}) — Nghĩa: "${wordObj.meaning || ''}"`;
         const reply = await callCloudLLM(sys, prompt, false);
         if (reply) return reply;
       } catch (_) { /* fallback */ }
     }
-    return buildSmartMnemonic(wordObj.word, wordObj.meaning, wordObj.pos);
+    return buildSmartMnemonic(wordObj.word, wordObj.meaning, wordObj.pos, nextIdx);
   }
 
   /**
-   * 4. Generate a Bilingual Contextual Story weaving target words together
+   * 4. Multi-Format, Multi-Level Bilingual Content Generator
+   * Formats: story | dialogue | ielts | email | podcast
+   * Levels: A2-B1 | B2 | C1
    */
-  async function generateContextualStory(wordsArray, topic = 'Công nghệ & Phát triển bản thân') {
+  async function generateContextualStory(wordsArray, topic = 'Công nghệ & Phát triển bản thân', options = {}) {
     const selected = (wordsArray || []).slice(0, 7);
     if (selected.length === 0) {
-      throw new Error('Hãy chọn ít nhất 1 từ vựng để tạo truyện ngữ cảnh.');
+      throw new Error('Hãy chọn ít nhất 1 từ vựng để tạo nội dung ngữ cảnh.');
     }
+    const format = options.format || 'story';
+    const level = options.level || 'B2';
+
+    const formatSpecs = {
+      story: {
+        label: 'Truyện ngắn song ngữ',
+        instruction: 'một câu chuyện ngắn có mở đầu, cao trào và kết thúc giàu hình ảnh (110–160 từ)'
+      },
+      dialogue: {
+        label: 'Hội thoại 2 người',
+        instruction: 'đoạn hội thoại tự nhiên giữa Alex và Minh (6–8 lượt nói, mỗi dòng bắt đầu bằng "Alex:" hoặc "Minh:")'
+      },
+      ielts: {
+        label: 'Đoạn văn học thuật IELTS',
+        instruction: 'một đoạn văn thân bài IELTS Writing Task 2 chuẩn mạch lạc (Topic Sentence → Explanation → Example → Conclusion, 120–160 từ)'
+      },
+      email: {
+        label: 'Email chuyên nghiệp',
+        instruction: 'một email công việc thực tế có dòng "Subject:", lời chào, nội dung trao đổi rõ ràng và lời kết lịch sự'
+      },
+      podcast: {
+        label: 'Kịch bản Podcast / Vlog',
+        instruction: 'một kịch bản dẫn chương trình Podcast sôi nổi có [Intro], [Main Point], [Takeaway]'
+      }
+    };
+    const spec = formatSpecs[format] || formatSpecs.story;
 
     if (isCloudConfigured()) {
       try {
         const wordSummary = selected.map(w => `${w.word} (${w.meaning})`).join(', ');
-        const sys = `Bạn là tác giả viết truyện học tiếng Anh song ngữ xuất sắc. Hãy viết một đoạn văn/câu chuyện ngắn (khoảng 110-150 từ) theo chủ đề "${topic}" sử dụng tự nhiên TẤT CẢ các từ vựng được giao.
-Trả về JSON theo cấu trúc:
+        const sys = `Bạn là biên tập viên tiếng Anh song ngữ xuất sắc. Hãy viết ${spec.instruction} ở trình độ CEFR ${level} về chủ đề "${topic}", sử dụng tự nhiên TẤT CẢ các từ vựng mục tiêu.
+Trả về JSON theo đúng cấu trúc:
 {
-  "title": "Tiêu đề hấp dẫn (Song ngữ)",
-  "englishStory": "Đoạn văn tiếng Anh, trong đó MỖI từ mục tiêu được bọc trong dấu **từ** để làm nổi bật",
-  "vietnameseTranslation": "Bản dịch tiếng Việt mượt mà tương ứng",
-  "tip": "1 lời khuyên ngắn về cách dùng cụm từ (collocation) xuất hiện trong bài"
+  "title": "Tiêu đề hấp dẫn",
+  "format": "${format}",
+  "level": "${level}",
+  "englishStory": "Nội dung tiếng Anh, MỖI từ mục tiêu bọc trong dấu **từ** để làm nổi bật",
+  "vietnameseTranslation": "Bản dịch tiếng Việt tự nhiên tương ứng",
+  "tip": "1 mẹo ngắn về ngữ pháp hoặc cách dùng collocation nổi bật trong bài"
 }`;
         const data = await callCloudLLM(sys, `Danh sách từ cần đưa vào bài: ${wordSummary}`, true);
-        if (data && data.englishStory) return data;
+        if (data && data.englishStory) {
+          return {
+            ...data,
+            format,
+            level,
+            formatLabel: spec.label,
+            clozeItems: selected.map(w => ({ word: w.word, meaning: w.meaning }))
+          };
+        }
       } catch (err) {
         console.warn('[VocabAI] Cloud story fallback:', err);
       }
     }
 
-    // Smart Local AI Bilingual Story Weaver
-    const sentencesEN = [
-      `In an era shaped by "${topic}", ambitious learners quickly realize that success requires an intentional mindset.`
-    ];
-    const sentencesVI = [
-      `Trong kỷ nguyên được định hình bởi "${topic}", những người học giàu khát vọng sớm nhận ra rằng thành công đòi hỏi một tư duy có chủ đích.`
-    ];
+    // Smart Local Hybrid Multi-Format Weaver
+    const highlightTarget = (text, target) => {
+      const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`\\b(${escaped}[a-z]*)\\b`, 'i');
+      if (re.test(text)) return text.replace(re, '**$1**');
+      return null;
+    };
 
-    selected.forEach((w, idx) => {
-      const baseExample = (w.example || `Using ${w.word} effectively creates new opportunities.`).trim();
-      const regex = new RegExp(`\\b(${w.word}[a-z]*)\\b`, 'ig');
-      let highlighted = baseExample;
-      if (regex.test(highlighted)) {
-        highlighted = highlighted.replace(regex, '**$1**');
-      } else {
-        highlighted = `Moreover, embracing **${w.word}** allows individuals to thrive: ${baseExample}`;
-      }
-      const connectorsEN = ['First,', 'At the same time,', 'In practice,', 'Furthermore,', 'Remarkably,', 'Consequently,', 'Ultimately,'];
-      const connectorsVI = ['Trước hết,', 'Đồng thời,', 'Trên thực tế,', 'Hơn thế nữa,', 'Đáng chú ý là,', 'Do đó,', 'Sau cùng,'];
-      const prefixEN = /^[A-Z]/.test(highlighted) ? `${connectorsEN[idx % connectorsEN.length]} ${highlighted.charAt(0).toLowerCase()}${highlighted.slice(1)}` : highlighted;
-      sentencesEN.push(prefixEN);
-      sentencesVI.push(`${connectorsVI[idx % connectorsVI.length]} từ "${w.word}" (${w.meaning}) được vận dụng rõ nét trong ngữ cảnh thực tiễn này.`);
-    });
+    const usedLinesEN = [];
+    const usedLinesVI = [];
 
+    if (format === 'dialogue') {
+      usedLinesEN.push(`Alex: Hey Minh! I've been thinking a lot about ${topic} lately.`);
+      usedLinesVI.push(`Alex: Này Minh! Gần đây mình nghĩ khá nhiều về chủ đề "${topic}".`);
+      selected.forEach((w, idx) => {
+        const speaker = idx % 2 === 0 ? 'Minh' : 'Alex';
+        const templates = [
+          `${speaker}: Really? In my daily life, **${w.word}** plays a big role because it helps me handle things better.`,
+          `${speaker}: Totally agree! Whenever someone talks about **${w.word}**, I remember how practical it is.`,
+          `${speaker}: Good point. I actually tried using **${w.word}** yesterday and noticed a clear difference right away.`,
+          `${speaker}: You're right — focusing on **${w.word}** really makes ${topic.toLowerCase()} much easier to manage.`
+        ];
+        usedLinesEN.push(templates[idx % templates.length]);
+        usedLinesVI.push(`${speaker}: Thật ra trong tình huống này, cụm **${w.word}** (${w.meaning}) giúp diễn đạt rất tự nhiên và đúng trọng tâm.`);
+      });
+      usedLinesEN.push(`Alex: Thanks for sharing! Let's practice these expressions together next time.`);
+      usedLinesVI.push(`Alex: Cảm ơn đã chia sẻ nhé! Lần tới chúng mình luyện tiếp các cụm này nha.`);
+    } else if (format === 'ielts') {
+      usedLinesEN.push(`In contemporary discussions surrounding ${topic}, mastering key concepts such as **${selected[0].word}** has become increasingly essential (${level}).`);
+      usedLinesVI.push(`Trong các thảo luận hiện đại xoay quanh "${topic}", việc nắm vững những yếu tố then chốt như **${selected[0].word}** (${selected[0].meaning}) ngày càng trở nên thiết yếu.`);
+      selected.slice(1).forEach((w, idx) => {
+        const frames = [
+          `Firstly, individuals who understand **${w.word}** are often better equipped to achieve sustainable progress.`,
+          `Furthermore, empirical observations indicate that **${w.word}** directly influences overall efficiency and well-being.`,
+          `In addition, neglecting **${w.word}** may create avoidable obstacles over the long term.`,
+          `Consequently, adopting **${w.word}** alongside structured planning yields measurable benefits.`
+        ];
+        usedLinesEN.push(frames[idx % frames.length]);
+        usedLinesVI.push(`Bên cạnh đó, việc vận dụng **${w.word}** (${w.meaning}) mang lại lập luận rõ ràng và tăng sức thuyết phục cho đoạn văn.`);
+      });
+      usedLinesEN.push(`Overall, combining consistent practice with practical awareness delivers lasting success in ${topic.toLowerCase()}.`);
+      usedLinesVI.push(`Nhìn chung, kết hợp luyện tập đều đặn với nhận thức thực tế sẽ tạo nên thành công bền vững trong chủ đề này.`);
+    } else if (format === 'email') {
+      usedLinesEN.push(`Subject: Quick update regarding ${topic}`);
+      usedLinesEN.push(`Hi Team,`);
+      usedLinesEN.push(`I'm writing to share a brief update on our plan for ${topic.toLowerCase()}.`);
+      usedLinesVI.push(`Chủ đề: Cập nhật nhanh về "${topic}". Chào cả nhóm, mình viết email này để chia sẻ ngắn gọn kế hoạch sắp tới.`);
+      selected.forEach((w, idx) => {
+        const bullets = [
+          `- First, please review **${w.word}** before our meeting so everyone stays aligned.`,
+          `- Second, we should prioritize **${w.word}** to keep the schedule running smoothly.`,
+          `- Also, let me know if you need any extra support regarding **${w.word}**.`,
+          `- Finally, remember to include **${w.word}** in Friday's summary report.`
+        ];
+        usedLinesEN.push(bullets[idx % bullets.length]);
+        usedLinesVI.push(`• Lưu ý mục ${idx + 1}: **${w.word}** (${w.meaning}).`);
+      });
+      usedLinesEN.push(`Best regards,\nAlex`);
+      usedLinesVI.push(`Trân trọng,\nAlex`);
+    } else if (format === 'podcast') {
+      usedLinesEN.push(`[Intro] Welcome back to VocabAI Sessions! Today we're diving into ${topic} at level ${level}.`);
+      usedLinesVI.push(`[Mở đầu] Chào mừng trở lại VocabAI Sessions! Hôm nay chúng ta cùng khám phá chủ đề "${topic}" trình độ ${level}.`);
+      selected.forEach((w, idx) => {
+        const lines = [
+          `[Point ${idx + 1}] Here's a gem you'll hear everywhere: **${w.word}**. Try slipping it into a real conversation today!`,
+          `[Tip ${idx + 1}] Real native speakers often lean on **${w.word}** when describing moments that matter.`,
+          `[Story ${idx + 1}] Picture this: you're right in the middle of ${topic.toLowerCase()} — and **${w.word}** sums it up perfectly.`
+        ];
+        usedLinesEN.push(lines[idx % lines.length]);
+        usedLinesVI.push(`[Điểm ${idx + 1}] Cụm **${w.word}** mang nghĩa "${w.meaning}" — rất hợp để nói tự nhiên.`);
+      });
+      usedLinesEN.push(`[Takeaway] Hit replay on any highlighted phrase, speak it out loud, and own it today!`);
+      usedLinesVI.push(`[Tổng kết] Hãy nhấn nghe lại các từ tô sáng, đọc thành tiếng để biến chúng thành phản xạ của bạn nhé!`);
+    } else {
+      usedLinesEN.push(`In a quiet corner of the city, Maya started a new chapter inspired by "${topic}".`);
+      usedLinesVI.push(`Tại một góc nhỏ yên bình của thành phố, Maya bắt đầu chương mới lấy cảm hứng từ "${topic}".`);
+      const transitions = [
+        'At first,', 'Before long,', 'Along the way,', 'Surprisingly,', 'With growing confidence,', 'Even when things felt challenging,', 'In the end,'
+      ];
+      selected.forEach((w, idx) => {
+        const rawEx = (w.example && !/Mastering the word "/i.test(w.example)) ? w.example.trim() : '';
+        const h = rawEx ? highlightTarget(rawEx, w.word) : null;
+        if (h) {
+          usedLinesEN.push(`${transitions[idx % transitions.length]} ${h.charAt(0).toLowerCase()}${h.slice(1)}`);
+        } else {
+          usedLinesEN.push(`${transitions[idx % transitions.length]} she realized how deeply **${w.word}** shaped her progress and daily choices.`);
+        }
+        usedLinesVI.push(`${transitions[idx % transitions.length].replace(',', '')} cô nhận ra **${w.word}** (${w.meaning}) đóng vai trò rất rõ nét trong hành trình của mình.`);
+      });
+    }
+
+    const joiner = (format === 'dialogue' || format === 'email' || format === 'podcast') ? '\n' : ' ';
     return {
-      title: `📖 Câu chuyện Ngữ cảnh: ${topic}`,
-      englishStory: sentencesEN.join(' '),
-      vietnameseTranslation: sentencesVI.join(' '),
-      tip: `💡 Mẹo học sâu: Hãy đọc to đoạn văn tiếng Anh 2 lần và nhấp vào các từ in đậm để nghe lại phát âm chuẩn IPA!`
+      title: `${spec.label}: ${topic} (${level})`,
+      format,
+      level,
+      formatLabel: spec.label,
+      englishStory: usedLinesEN.join(joiner),
+      vietnameseTranslation: usedLinesVI.join(joiner),
+      tip: format === 'dialogue'
+        ? 'Mẹo Speaking: Thử đọc to vai Alex rồi tự trả lời lại vai Minh không nhìn văn bản!'
+        : format === 'ielts'
+        ? 'Mẹo Writing: Chú ý các từ nối mạch lạc (Firstly, Furthermore, Consequently, Overall) để nâng điểm Coherence.'
+        : 'Mẹo học sâu: Bật chế độ "Luyện Điền Từ Trên Bài Này" để kiểm tra trí nhớ chủ động ngay trên ngữ cảnh!',
+      clozeItems: selected.map(w => ({ word: w.word, meaning: w.meaning }))
     };
   }
 
   /**
-   * 5. AI Tutor: Evaluate user's custom English sentence using a target word
+   * 4B. Suggest a concrete situational writing prompt so learners never face a blank box
+   */
+  function generateWritingPromptIdea(wordObj) {
+    const w = wordObj?.word || 'resilient';
+    const m = wordObj?.meaning || '';
+    const isPhrase = /\s/.test(w);
+    const situations = [
+      `Kể 1 trải nghiệm cá nhân ngắn có sử dụng "${w}" (${m}).`,
+      `Đưa ra 1 lời khuyên cho bạn bè (dùng should / try to) có chứa "${w}".`,
+      `So sánh trước đây và hiện tại bằng mệnh đề "Although..." hoặc "When..." kèm "${w}".`
+    ];
+    const starters = isPhrase
+      ? [`Whenever I feel stressed, I usually ${w} because ...`, `Last weekend, my friend and I decided to ${w} ...`]
+      : [`Although the task was difficult, ... ${w} ...`, `In my opinion, ... ${w} ... because ...`];
+    return {
+      situation: situations[w.length % situations.length],
+      starters
+    };
+  }
+
+  /**
+   * 5. AI Tutor: 14-Rule Grammar Analyzer + Sub-scores + 3-Tier Sentence Upgrader (Corrected / B2 / C1)
    */
   async function evaluateUserSentence(wordObj, userSentence) {
     const cleanSentence = String(userSentence || '').trim();
@@ -971,88 +1177,630 @@ Trả về JSON theo cấu trúc:
 
     if (isCloudConfigured()) {
       try {
-        const sys = `Bạn là giám khảo IELTS Writing tận tâm. Hãy chấm câu tiếng Anh học viên đặt với từ mục tiêu.
+        const sys = `Bạn là giám khảo IELTS Writing tận tâm. Hãy chấm câu tiếng Anh học viên đặt với từ mục tiêu và phân tích lỗi ngữ pháp chi tiết.
 Trả về JSON:
 {
-  "score": số điểm từ 0 đến 100,
-  "verdict": "Xuất sắc! | Rất tốt! | Cần chỉnh nhẹ | Chưa đúng trọng tâm",
-  "feedback": "Nhận xét chi tiết bằng tiếng Việt về ngữ pháp, cách dùng từ (collocation) và ngữ cảnh",
-  "improvedSentence": "Câu tiếng Anh gợi ý nâng cấp lên chuẩn C1 tự nhiên hơn",
-  "vietnameseMeaning": "Nghĩa tiếng Việt của câu nâng cấp"
+  "score": số nguyên 0-100,
+  "verdict": "Xuất sắc! | Rất tốt! | Cần chỉnh nhẹ | Cần luyện thêm",
+  "subScores": { "grammar": 0-100, "lexical": 0-100, "fluency": 0-100 },
+  "feedback": "Nhận xét ngắn gọn, sắc bén bằng tiếng Việt",
+  "corrections": [{"issue": "Lỗi phát hiện", "fix": "Cách sửa"}],
+  "correctedSentence": "Câu gốc của học viên đã sửa lỗi ngữ pháp",
+  "levelUpgrades": {
+    "b2": "Câu nâng cấp tự nhiên trình độ B2",
+    "c1": "Câu nâng cấp học thuật trình độ C1"
+  },
+  "improvedSentence": "Giống levelUpgrades.c1",
+  "vietnameseMeaning": "Nghĩa tiếng Việt của câu nâng cấp C1"
 }`;
         const prompt = `Từ mục tiêu: "${wordObj.word}" (${wordObj.pos} - nghĩa: ${wordObj.meaning}).\nCâu của học viên: "${cleanSentence}"`;
         const res = await callCloudLLM(sys, prompt, true);
-        if (res && typeof res.score === 'number') return res;
+        if (res && typeof res.score === 'number') {
+          return {
+            ...res,
+            subScores: res.subScores || { grammar: res.score, lexical: res.score, fluency: res.score },
+            corrections: Array.isArray(res.corrections) ? res.corrections : [],
+            correctedSentence: res.correctedSentence || cleanSentence,
+            levelUpgrades: res.levelUpgrades || { b2: res.improvedSentence || cleanSentence, c1: res.improvedSentence || cleanSentence },
+            improvedSentence: res.levelUpgrades?.c1 || res.improvedSentence || cleanSentence
+          };
+        }
       } catch (err) {
         console.warn('[VocabAI] Cloud sentence eval fallback:', err);
       }
     }
 
-    // Smart Local AI Sentence Grader
-    const targetLower = wordObj.word.toLowerCase();
-    const stem = targetLower.length > 5 ? targetLower.slice(0, -2) : targetLower;
-    const wordsInSentence = cleanSentence.split(/\s+/).filter(Boolean);
-    const hasTarget = new RegExp(`\\b${stem}[a-z]*\\b`, 'i').test(cleanSentence);
+    // Smart Local Hybrid 14-Rule Grammar & Collocation Analyzer
+    const targetLower = String(wordObj.word || '').toLowerCase().trim();
+    const isPhrase = /\s/.test(targetLower);
+    let hasTarget = false;
+
+    if (isPhrase) {
+      const tokens = targetLower.split(/\s+/).filter(Boolean);
+      const irregVerbMap = {
+        do: '(?:do|does|did|doing|done)',
+        go: '(?:go|goes|went|going|gone)',
+        take: '(?:take|takes|took|taking|taken)',
+        get: '(?:get|gets|got|gotten|getting)',
+        feel: '(?:feel|feels|felt|feeling)',
+        wake: '(?:wake|wakes|woke|waking|woken)',
+        fall: '(?:fall|falls|fell|falling|fallen)',
+        stay: '(?:stay|stays|stayed|staying)',
+        play: '(?:play|plays|played|playing)',
+        watch: '(?:watch|watches|watched|watching)',
+        work: '(?:work|works|worked|working)',
+        cook: '(?:cook|cooks|cooked|cooking)',
+        read: '(?:read|reads|reading)',
+        catch: '(?:catch|catches|caught|catching)',
+        miss: '(?:miss|misses|missed|missing)'
+      };
+      const pattern = tokens.map((tok, i) => {
+        if (i === 0 && irregVerbMap[tok]) return irregVerbMap[tok];
+        return tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/s$/, 's?');
+      }).join('\\s+(?:\\w+\\s+)?');
+      hasTarget = new RegExp(`\\b${pattern}\\b`, 'i').test(cleanSentence);
+    } else {
+      const cleanStem = targetLower.replace(/\s*\([^)]*\)\s*/g, '').trim();
+      const stem = cleanStem.length > 5 ? cleanStem.slice(0, -2) : cleanStem;
+      hasTarget = new RegExp(`\\b${stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[a-z]*\\b`, 'i').test(cleanSentence);
+    }
+
+    const corrections = [];
+    let corrected = cleanSentence;
+    let grammarScore = 92;
+    let lexicalScore = hasTarget ? 88 : 38;
+    let fluencyScore = 68;
+
+    // 1. Standalone lowercase "i"
+    if (/(?:^|\s)i(?=\s|'|[,.!?]|$)/.test(corrected)) {
+      corrections.push({ issue: 'Đại từ "i" viết thường', fix: 'Luôn viết hoa "I" trong tiếng Anh' });
+      corrected = corrected.replace(/(^|\s)i(?=\s|'|[,.!?]|$)/g, '$1I');
+      grammarScore -= 8;
+    }
+
+    // 2. "a" before vowel sound
+    const aVowelRe = /\b(a)\s+([aeiou][a-z]*)\b/gi;
+    corrected = corrected.replace(aVowelRe, (m, art, next) => {
+      if (/^(uni|use|eur|one)/i.test(next)) return m;
+      corrections.push({ issue: `Dùng "${art} ${next}"`, fix: `Đổi sang "an ${next}" (trước âm nguyên âm)` });
+      grammarScore -= 10;
+      return `an ${next}`;
+    });
+
+    // 3. "an" before consonant sound
+    const anConsRe = /\b(an)\s+([bcdfghjklmnpqrstvwxyz][a-z]*)\b/gi;
+    corrected = corrected.replace(anConsRe, (m, art, next) => {
+      if (/^(hour|honest|honor|heir)/i.test(next)) return m;
+      corrections.push({ issue: `Dùng "${art} ${next}"`, fix: `Đổi sang "a ${next}" (trước âm phụ âm)` });
+      grammarScore -= 10;
+      return `a ${next}`;
+    });
+
+    // 4. Subject-verb agreement (he/she/it + base verb)
+    const svSingMap = { go: 'goes', do: 'does', have: 'has', make: 'makes', take: 'takes', play: 'plays', work: 'works', study: 'studies', feel: 'feels', need: 'needs', want: 'wants', wake: 'wakes', eat: 'eats', run: 'runs', read: 'reads' };
+    const svRe = /\b(he|she|it)\s+(go|do|have|make|take|play|work|study|feel|need|want|wake|eat|run|read)\b/gi;
+    corrected = corrected.replace(svRe, (m, subj, verb) => {
+      const hasPastCue = /\b(yesterday|last\s+(?:night|week|month|year)|ago)\b/i.test(cleanSentence);
+      const fixVerb = hasPastCue
+        ? ({ go: 'went', do: 'did', have: 'had', make: 'made', take: 'took', feel: 'felt', wake: 'woke', eat: 'ate', run: 'ran', read: 'read', play: 'played', work: 'worked', study: 'studied', need: 'needed', want: 'wanted' }[verb.toLowerCase()] || verb)
+        : svSingMap[verb.toLowerCase()];
+      corrections.push({
+        issue: `Chia động từ "${subj} ${verb}"`,
+        fix: hasPastCue ? `Có mốc quá khứ → nên dùng "${subj} ${fixVerb}"` : `Chủ ngữ số ít → đổi thành "${subj} ${fixVerb}"`
+      });
+      grammarScore -= 14;
+      return `${subj} ${fixVerb}`;
+    });
+
+    // 5. Plural/I/you/we/they + is/was/goes/does/has mismatch
+    const svPluRe = /\b(you|we|they)\s+(is|was|goes|does|has)\b/gi;
+    corrected = corrected.replace(svPluRe, (m, subj, verb) => {
+      const fixVerb = { is: 'are', was: 'were', goes: 'go', does: 'do', has: 'have' }[verb.toLowerCase()];
+      corrections.push({ issue: `Hòa hợp chủ-vị "${subj} ${verb}"`, fix: `Đổi sang "${subj} ${fixVerb}"` });
+      grammarScore -= 12;
+      return `${subj} ${fixVerb}`;
+    });
+
+    // 6. Modal + to V / V-s
+    const modalToRe = /\b(can|will|must|should|could|would|may|might)\s+to\s+([a-z]+)\b/gi;
+    corrected = corrected.replace(modalToRe, (m, mod, v) => {
+      corrections.push({ issue: `"${mod} to ${v}"`, fix: `Sau động từ khuyết thiếu dùng V nguyên mẫu: "${mod} ${v}"` });
+      grammarScore -= 12;
+      return `${mod} ${v}`;
+    });
+
+    // 7. Past marker + present auxiliary
+    if (/\b(yesterday|last\s+(?:night|week|month|year)|\d+\s+days?\s+ago)\b/i.test(cleanSentence)) {
+      if (/\b(am|is|are|do|does)\b/i.test(cleanSentence)) {
+        corrections.push({ issue: 'Lệch thì quá khứ', fix: 'Câu có trạng từ quá khứ (yesterday/last.../ago) nên động từ chia quá khứ đơn (V2/ed hoặc was/were/did).' });
+        grammarScore -= 12;
+      }
+    }
+
+    // 8. Missing double-space / capitalization / punctuation
+    corrected = corrected.replace(/\s{2,}/g, ' ').trim();
     const startsUpper = /^[A-Z"']/.test(cleanSentence);
     const endsPunct = /[.!?]["']?$/.test(cleanSentence);
-
-    let score = 50;
-    const notes = [];
-
-    if (hasTarget) {
-      score += 28;
-      notes.push(`✅ Bạn đã vận dụng đúng từ mục tiêu "${wordObj.word}" (${wordObj.meaning}) trong câu.`);
-    } else {
-      score -= 25;
-      notes.push(`⚠️ Câu của bạn chưa xuất hiện từ mục tiêu "${wordObj.word}". Hãy đưa từ này vào câu nhé!`);
+    if (!startsUpper) {
+      corrections.push({ issue: 'Chưa viết hoa đầu câu', fix: 'Viết hoa chữ cái đầu tiên' });
+      corrected = corrected.charAt(0).toUpperCase() + corrected.slice(1);
+      grammarScore -= 5;
+    }
+    if (!endsPunct) {
+      corrections.push({ issue: 'Thiếu dấu kết câu', fix: 'Thêm dấu chấm "." hoặc "?" cuối câu' });
+      corrected += '.';
+      grammarScore -= 5;
     }
 
-    if (wordsInSentence.length >= 7) {
-      score += 12;
-      notes.push('✅ Độ dài câu tốt, có đủ ngữ cảnh giúp làm rõ nghĩa của từ.');
-    } else {
-      notes.push('💡 Hãy mở rộng câu thêm mệnh đề phụ (because, although, when, which...) để ngữ cảnh phong phú hơn.');
+    // 9. Sentence depth & connectors
+    const wordsCount = cleanSentence.split(/\s+/).filter(Boolean).length;
+    const hasConnector = /\b(because|although|though|while|when|since|however|therefore|which|that|so that|in order to)\b/i.test(cleanSentence);
+    if (wordsCount >= 8) fluencyScore += 14;
+    if (wordsCount >= 12) fluencyScore += 8;
+    if (hasConnector) { fluencyScore += 12; lexicalScore += 6; }
+    if (wordsCount < 6) fluencyScore -= 14;
+
+    if (!hasTarget) {
+      corrections.unshift({ issue: `Thiếu từ mục tiêu "${wordObj.word}"`, fix: `Hãy đưa "${wordObj.word}" vào trong câu của bạn` });
     }
 
-    if (startsUpper && endsPunct) {
-      score += 10;
-    } else {
-      notes.push('💡 Lưu ý viết hoa chữ cái đầu câu và kết thúc bằng dấu chấm (., !, ?).');
-    }
+    grammarScore = Math.max(25, Math.min(100, grammarScore));
+    lexicalScore = Math.max(20, Math.min(100, lexicalScore));
+    fluencyScore = Math.max(25, Math.min(100, fluencyScore));
 
-    score = Math.max(15, Math.min(98, score));
-    const verdict = score >= 88 ? 'Xuất sắc!' : score >= 75 ? 'Rất tốt!' : score >= 55 ? 'Cần chỉnh nhẹ' : 'Chưa đúng trọng tâm';
+    const score = Math.round(grammarScore * 0.42 + lexicalScore * 0.36 + fluencyScore * 0.22);
+    const verdict = score >= 88 ? 'Xuất sắc!' : score >= 74 ? 'Rất tốt!' : score >= 55 ? 'Cần chỉnh nhẹ' : 'Cần luyện thêm';
 
-    let fixed = cleanSentence.charAt(0).toUpperCase() + cleanSentence.slice(1);
-    if (!/[.!?]$/.test(fixed)) fixed += '.';
-    const refExample = (wordObj.example || '').trim();
-    const improved = (refExample && refExample.toLowerCase() !== fixed.toLowerCase())
-      ? refExample
-      : `From an academic perspective, ${fixed.charAt(0).toLowerCase()}${fixed.slice(1)}`;
+    const fbNotes = [];
+    if (hasTarget) fbNotes.push(`Bạn đã dùng đúng từ mục tiêu "${wordObj.word}".`);
+    if (corrections.length === 0) fbNotes.push('Không phát hiện lỗi ngữ pháp hay chính tả cơ bản!');
+    if (!hasConnector) fbNotes.push('Mẹo nâng band: nối thêm mệnh đề phụ (because, although, when, which) để câu giàu ý hơn.');
+
+    const baseClause = corrected.replace(/[.!?]+$/, '');
+    const b2Upgrade = hasConnector
+      ? `${baseClause}.`
+      : `${baseClause}, which makes a noticeable difference in everyday life.`;
+    const refEx = (wordObj.example && !/Mastering the word "/i.test(wordObj.example)) ? wordObj.example.trim() : '';
+    const c1Upgrade = refEx && refEx.toLowerCase() !== corrected.toLowerCase()
+      ? refEx
+      : `In practical terms, ${baseClause.charAt(0).toLowerCase()}${baseClause.slice(1)}, thereby contributing to more effective long-term outcomes.`;
 
     return {
       score,
       verdict,
-      feedback: notes.join(' '),
-      improvedSentence: improved,
-      vietnameseMeaning: `Gợi ý chuẩn học thuật cho "${wordObj.word}" (${wordObj.meaning}).`
+      subScores: { grammar: grammarScore, lexical: lexicalScore, fluency: fluencyScore },
+      feedback: fbNotes.join(' '),
+      corrections,
+      correctedSentence: corrected,
+      levelUpgrades: { b2: b2Upgrade, c1: c1Upgrade },
+      improvedSentence: c1Upgrade,
+      vietnameseMeaning: `Gợi ý diễn đạt nâng cao cho "${wordObj.word}" (${wordObj.meaning}).`
     };
   }
 
   /**
-   * 6. Explain Quiz Mistake
+   * 5B. NEW — 360° Lexical Map Explorer (Hybrid: Curated DB + DictionaryAPI + Datamuse CORS + Offline Morphology)
+   */
+  async function fetchDatamuseLexical(word) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return { syn: [], ant: [], coll: [] };
+    const clean = String(word || '').trim().toLowerCase();
+    if (!clean || clean.split(/\s+/).length > 2) return { syn: [], ant: [], coll: [] };
+
+    const getJson = async (url) => {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 1800);
+      try {
+        const resp = await fetch(url, { signal: ctrl.signal });
+        clearTimeout(timer);
+        if (!resp.ok) return [];
+        return await resp.json();
+      } catch (_) {
+        clearTimeout(timer);
+        return [];
+      }
+    };
+
+    const enc = encodeURIComponent(clean);
+    const [synRaw, antRaw, collRaw] = await Promise.all([
+      getJson(`https://api.datamuse.com/words?rel_syn=${enc}&max=6`),
+      getJson(`https://api.datamuse.com/words?rel_ant=${enc}&max=5`),
+      getJson(`https://api.datamuse.com/words?rel_jjb=${enc}&max=5`)
+    ]);
+
+    return {
+      syn: (Array.isArray(synRaw) ? synRaw : []).map(x => x.word).filter(Boolean).slice(0, 6),
+      ant: (Array.isArray(antRaw) ? antRaw : []).map(x => x.word).filter(Boolean).slice(0, 5),
+      coll: (Array.isArray(collRaw) ? collRaw : []).map(x => `${x.word} ${clean}`).slice(0, 5)
+    };
+  }
+
+  function buildOfflineWordFamily(rawWord, pos) {
+    const w = String(rawWord || '').toLowerCase().trim();
+    if (!w || /\s/.test(w)) {
+      return [{ form: rawWord, pos: pos || 'phrase', note: 'Cụm từ cố định — học nguyên khối để dùng tự nhiên.' }];
+    }
+    const fam = [{ form: rawWord, pos: pos || 'vocab', note: 'Từ gốc' }];
+    if (/(tion|ment)$/.test(w)) {
+      const base = w.replace(/(ation|tion|ment)$/, '');
+      if (base.length >= 3) fam.push({ form: `${base}e / ${base}`, pos: 'verb', note: 'Động từ liên quan (gốc từ)' });
+    } else if (/e$/.test(w) && w.length >= 5) {
+      fam.push({ form: `${w}r`, pos: 'noun', note: 'Người thực hiện (gợi ý dạng)' });
+      fam.push({ form: `${w}d / ${w.slice(0, -1)}ing`, pos: 'verb', note: 'Quá khứ & V-ing' });
+    } else if (/y$/.test(w) && w.length >= 5) {
+      fam.push({ form: `${w.slice(0, -1)}ily`, pos: 'adv', note: 'Trạng từ tương ứng' });
+      fam.push({ form: `${w.slice(0, -1)}iness`, pos: 'noun', note: 'Danh từ chỉ trạng thái' });
+    } else if (/ic$/.test(w) && w !== 'public') {
+      fam.push({ form: `${w}ally`, pos: 'adv', note: 'Trạng từ cách thức' });
+    } else if (pos === 'adj' || /(ous|ive|ful|al|ent|ant)$/.test(w)) {
+      fam.push({ form: `${w}ly`, pos: 'adv', note: 'Trạng từ cách thức' });
+    } else if (pos === 'verb') {
+      fam.push({ form: `${w}ed / ${w}ing`, pos: 'verb', note: 'Dạng chia quá khứ & tiếp diễn' });
+    }
+    return fam.slice(0, 4);
+  }
+
+  async function exploreWordDeep(rawWord, existingWordObj = null) {
+    const clean = String(rawWord || existingWordObj?.word || '').trim();
+    if (!clean) throw new Error('Vui lòng nhập 1 từ hoặc cụm từ tiếng Anh để phân tích.');
+
+    if (isCloudConfigured()) {
+      try {
+        const sys = `Bạn là từ điển học thuật AI chuyên sâu. Hãy tạo bản đồ từ vựng 360° cho từ/cụm từ tiếng Anh.
+Trả về JSON:
+{
+  "word": "${clean}",
+  "ipa": "/phiên âm/",
+  "pos": "từ loại",
+  "level": "A2/B1/B2/C1/C2",
+  "meaning": "Nghĩa tiếng Việt chuẩn xác",
+  "wordFamily": [{"form": "từ họ hàng", "pos": "loại từ", "note": "nghĩa ngắn"}],
+  "collocations": ["cụm từ hay đi cùng 1", "cụm 2", "cụm 3", "cụm 4"],
+  "synonyms": ["từ đồng nghĩa 1", "từ 2", "từ 3"],
+  "antonyms": ["từ trái nghĩa 1", "từ 2"],
+  "examples": [
+    {"context": "Giao tiếp", "en": "câu tiếng Anh", "vi": "dịch Việt"},
+    {"context": "Công việc", "en": "câu tiếng Anh", "vi": "dịch Việt"},
+    {"context": "IELTS / Học thuật", "en": "câu tiếng Anh", "vi": "dịch Việt"}
+  ],
+  "usageNote": "Lưu ý phân biệt nghĩa / giới từ / lỗi sai hay gặp bằng tiếng Việt"
+}`;
+        const res = await callCloudLLM(sys, `Phân tích 360°: "${clean}"`, true);
+        if (res && res.word) return res;
+      } catch (err) {
+        console.warn('[VocabAI] Cloud lexical explore fallback:', err);
+      }
+    }
+
+    const lower = clean.toLowerCase();
+    const lemma = normalizeLemma(lower);
+    const known = LEXICAL_DB[lower] || LEXICAL_DB[lemma];
+    const glossary = COMMON_VI_GLOSSARY[lower] || '';
+    const isMulti = /\s/.test(clean);
+
+    const [dictHint, dm] = await Promise.all([
+      isMulti ? Promise.resolve(null) : fetchPublicDictionaryHint(lemma),
+      isMulti ? Promise.resolve({ syn: [], ant: [], coll: [] }) : fetchDatamuseLexical(lemma)
+    ]);
+
+    const morph = inferMorphology(clean);
+    const pos = existingWordObj?.pos || known?.pos || dictHint?.pos || (isMulti ? 'phrase' : morph.pos);
+    const ipa = existingWordObj?.ipa || known?.ipa || dictHint?.ipa || `/${lower}/`;
+    const level = existingWordObj?.level || known?.level || (isMulti ? 'A2-B1' : morph.level);
+    const meaning = existingWordObj?.meaning || known?.meaning || glossary || (dictHint?.englishDef ? `[EN] ${dictHint.englishDef}` : `Từ/cụm tiếng Anh (${pos})`);
+
+    const collocations = Array.from(new Set([
+      ...(dm.coll || []),
+      ...(isMulti
+        ? [`try to ${clean}`, `usually ${clean}`, `make time to ${clean}`]
+        : pos.includes('adj')
+          ? [`highly ${clean}`, `remain ${clean}`, `seem ${clean}`]
+          : pos.includes('verb')
+            ? [`${clean} effectively`, `help ${clean}`, `aim to ${clean}`]
+            : [`key ${clean}`, `important ${clean}`, `strong ${clean}`])
+    ])).slice(0, 6);
+
+    const mainEx = existingWordObj?.example || known?.example || dictHint?.example || `I often hear "${clean}" used naturally in daily English.`;
+
+    return {
+      word: clean,
+      ipa,
+      pos,
+      level,
+      meaning,
+      wordFamily: buildOfflineWordFamily(clean, pos),
+      collocations,
+      synonyms: dm.syn || [],
+      antonyms: dm.ant || [],
+      examples: [
+        { context: 'Giao tiếp đời thường', en: mainEx, vi: `Áp dụng "${clean}" (${meaning}) trong ngữ cảnh giao tiếp tự nhiên.` },
+        { context: 'Công việc & Đời sống', en: `In modern life, paying attention to "${clean}" helps people save time and feel more confident.`, vi: `Trong cuộc sống hiện đại, chú ý đến "${clean}" giúp tiết kiệm thời gian và tự tin hơn.` },
+        { context: 'IELTS / Học thuật', en: `Furthermore, "${clean}" illustrates an important pattern often discussed in intermediate to advanced exams.`, vi: `Hơn nữa, "${clean}" minh họa một mẫu diễn đạt thường gặp trong các bài thi chuẩn hóa.` }
+      ],
+      usageNote: dictHint?.englishDef
+        ? `Định nghĩa Anh–Anh: ${dictHint.englishDef}`
+        : `Hãy đọc to cụm từ kèm các collocation ở trên và ghi nhớ loại từ (${pos}) để tránh chia sai cấu trúc câu.`
+    };
+  }
+
+  /**
+   * 5C. NEW — Interactive AI Roleplay Scenarios & Multi-turn Conversation Partner
+   */
+  const ROLEPLAY_SCENARIOS = [
+    {
+      id: 'cafe',
+      name: 'Quán Cà Phê & Kết Bạn (A2–B1)',
+      partnerName: 'Alex',
+      openingEn: "Hey! Nice to meet you at this cozy café. How has your week been going so far?",
+      openingVi: "Chào bạn! Rất vui được gặp bạn ở quán cà phê ấm cúng này. Tuần này của bạn thế nào rồi?",
+      hintEn: "My week has been busy, so I decided to take a break and enjoy a coffee here."
+    },
+    {
+      id: 'health',
+      name: 'Thói Quen, Sức Khỏe & Lối Sống (A2–B1)',
+      partnerName: 'Dr. Maya',
+      openingEn: "Hello! Welcome to the lifestyle check-in. Tell me a bit about your daily routine and how you stay healthy.",
+      openingVi: "Xin chào! Chào mừng đến buổi trao đổi sức khỏe. Hãy kể mình nghe một chút về thói quen hàng ngày và cách bạn giữ sức khỏe nhé.",
+      hintEn: "I usually wake up early and do exercise, though sometimes I feel tired after work."
+    },
+    {
+      id: 'travel',
+      name: 'Sân Bay & Giao Thông (A2–B1)',
+      partnerName: 'Jordan',
+      openingEn: "Welcome to Terminal 2! Are you travelling for work or vacation today, and how did you get to the airport?",
+      openingVi: "Chào mừng đến Nhà ga số 2! Hôm nay bạn đi công tác hay du lịch, và bạn tới sân bay bằng phương tiện gì vậy?",
+      hintEn: "I'm on vacation. I came by taxi, and I hope I don't miss my flight because of the traffic jam."
+    },
+    {
+      id: 'interview',
+      name: 'Phỏng Vấn Xin Việc Quốc Tế (B1–C1)',
+      partnerName: 'Sarah (HR)',
+      openingEn: "Thanks for joining the interview today! Could you describe a challenge you faced recently and how you handled it?",
+      openingVi: "Cảm ơn bạn đã tham gia buổi phỏng vấn hôm nay! Bạn có thể kể về một thử thách gần đây và cách bạn vượt qua không?",
+      hintEn: "Last month, I faced a big challenge, so I stayed positive and tried to find a practical solution."
+    },
+    {
+      id: 'ielts',
+      name: 'Giám Khảo IELTS Speaking (B2–C1)',
+      partnerName: 'Examiner',
+      openingEn: "Let's begin Part 3. In your view, how has modern technology changed the way people live and work?",
+      openingVi: "Bắt đầu Phần 3 nhé. Theo quan điểm của bạn, công nghệ hiện đại đã thay đổi cách con người sống và làm việc như thế nào?",
+      hintEn: "In my opinion, technology is ubiquitous today, and it helps people streamline daily tasks efficiently."
+    }
+  ];
+
+  async function generateRoleplayTurn(scenarioId, history = [], userMessage = '', missionWords = []) {
+    const scenario = ROLEPLAY_SCENARIOS.find(s => s.id === scenarioId) || ROLEPLAY_SCENARIOS[0];
+    const cleanMsg = String(userMessage || '').trim();
+
+    // Opening turn
+    if (!cleanMsg) {
+      return {
+        partnerName: scenario.partnerName,
+        aiReplyEn: scenario.openingEn,
+        aiReplyVi: scenario.openingVi,
+        usedMissions: [],
+        coachTip: `Nhiệm vụ: cố gắng chèn tự nhiên các từ mục tiêu (${missionWords.map(w => w.word).join(', ')}) vào câu trả lời của bạn!`,
+        betterSaying: '',
+        followUpHint: scenario.hintEn
+      };
+    }
+
+    // Check which mission words the user used
+    const usedMissions = [];
+    for (const mw of missionWords) {
+      const target = String(mw.word || '').toLowerCase().trim();
+      if (!target) continue;
+      const stem = target.length > 5 && !/\s/.test(target) ? target.slice(0, -2) : target;
+      const escaped = stem.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (new RegExp(`\\b${escaped}[a-z]*\\b`, 'i').test(cleanMsg)) {
+        usedMissions.push(mw.word);
+      }
+    }
+
+    if (isCloudConfigured()) {
+      try {
+        const transcript = (history || []).slice(-6).map(h => `${h.role === 'user' ? 'User' : scenario.partnerName}: ${h.text}`).join('\n');
+        const unused = missionWords.filter(m => !usedMissions.includes(m.word)).map(m => `${m.word} (${m.meaning})`).join(', ');
+        const sys = `Bạn đang nhập vai "${scenario.partnerName}" trong bối cảnh "${scenario.name}". Hãy phản hồi tự nhiên 2–3 câu tiếng Anh, đồng thời nhẹ nhàng nhận xét cách diễn đạt của người học.
+Trả về JSON:
+{
+  "aiReplyEn": "Phản hồi tiếng Anh tự nhiên (có 1 câu hỏi mở tiếp theo)",
+  "aiReplyVi": "Bản dịch tiếng Việt ngắn gọn",
+  "coachTip": "1 góp ý ngữ pháp/tự nhiên ngắn bằng tiếng Việt",
+  "betterSaying": "Phiên bản nói tự nhiên hơn cho câu của học viên",
+  "followUpHint": "1 câu gợi ý trả lời lượt tiếp theo (khéo léo lồng 1 từ chưa dùng nếu còn)"
+}`;
+        const prompt = `Lịch sử:\n${transcript}\nUser vừa nói: "${cleanMsg}"\nTừ nhiệm vụ chưa dùng: ${unused || '(đã dùng hết!)'}`;
+        const res = await callCloudLLM(sys, prompt, true);
+        if (res && res.aiReplyEn) {
+          return { partnerName: scenario.partnerName, usedMissions, ...res };
+        }
+      } catch (err) {
+        console.warn('[VocabAI] Cloud roleplay fallback:', err);
+      }
+    }
+
+    // Smart Local Roleplay Dialogue Engine + Inline Coach
+    const evalRes = await evaluateUserSentence(
+      missionWords[0] || { word: cleanMsg.split(/\s+/)[0] || 'good', pos: 'vocab', meaning: '' },
+      cleanMsg
+    );
+    const remaining = missionWords.filter(m => !usedMissions.includes(m.word));
+    const nextHintWord = remaining[0];
+    const isQuestion = /\?/.test(cleanMsg);
+    const repliesByScenario = {
+      cafe: [
+        "That sounds really interesting! I love hearing how people balance work and relaxation. What do you enjoy doing most on weekends?",
+        "Oh, I totally get that! This week flew by for me too. By the way, do you prefer staying home or going out with friends?",
+        "Nice answer! Speaking of habits, how do you usually recharge when you feel drained?"
+      ],
+      health: [
+        "Thank you for sharing that — building steady habits really makes a difference. How many hours of sleep do you usually get?",
+        "That's a smart approach! Do you find it easy to stay active during busy weekdays?",
+        "I hear you. Small daily routines always beat extreme plans. What's one healthy habit you'd like to start next month?"
+      ],
+      travel: [
+        "Got it, have a smooth journey! Have you already checked in and picked up your boarding pass?",
+        "Traffic can be unpredictable around rush hour! Do you usually arrive at the station early or right on time?",
+        "Sounds well organized. What's your favorite way to travel for a long weekend trip?"
+      ],
+      interview: [
+        "That's a strong example of taking initiative. What was the biggest lesson you learned from that experience?",
+        "Appreciate your honesty and clarity! How do you usually collaborate when teammates have different opinions?",
+        "Impressive mindset. Where do you hope to grow professionally over the next two years?"
+      ],
+      ielts: [
+        "Interesting perspective! Can you give a concrete example to support that point?",
+        "Well structured! Do you think younger and older generations view this issue differently?",
+        "Good vocabulary choice. On the flip side, are there any potential drawbacks we should keep in mind?"
+      ]
+    };
+
+    const pool = repliesByScenario[scenario.id] || repliesByScenario.cafe;
+    const turnIdx = (history || []).filter(h => h.role === 'user').length;
+    const lead = isQuestion
+      ? "That's a great question! From my experience, staying consistent is the real secret. "
+      : usedMissions.length > 0
+        ? `Awesome job using "${usedMissions.join(', ')}" naturally! `
+        : '';
+    const replyEn = lead + pool[turnIdx % pool.length];
+    const coachNote = evalRes.corrections.length > 0
+      ? `Chỉnh nhẹ: ${evalRes.corrections[0].issue} → ${evalRes.corrections[0].fix}`
+      : usedMissions.length > 0
+        ? `Chuẩn lắm! Bạn đã dùng trúng từ nhiệm vụ: ${usedMissions.join(', ')}.`
+        : 'Câu nói tự nhiên! Lượt tới thử lồng thêm 1 từ nhiệm vụ nhé.';
+
+    return {
+      partnerName: scenario.partnerName,
+      aiReplyEn: replyEn,
+      aiReplyVi: isQuestion
+        ? 'Câu hỏi hay đấy! Theo kinh nghiệm của mình, sự kiên trì đều đặn mới là chìa khóa. (Nhấn nghe để luyện phản xạ nghe nhé!)'
+        : 'Phản hồi rất tự nhiên! Hãy đọc kỹ câu hỏi tiếp theo và thử vận dụng từ vựng nhiệm vụ.',
+      usedMissions,
+      coachTip: coachNote,
+      betterSaying: evalRes.correctedSentence !== cleanMsg ? evalRes.correctedSentence : evalRes.levelUpgrades.b2,
+      followUpHint: nextHintWord
+        ? `Thử dùng "${nextHintWord.word}" (${nextHintWord.meaning}) — VD: "Actually, I think ${nextHintWord.word} really matters because ..."`
+        : 'Bạn đã hoàn thành toàn bộ từ nhiệm vụ! Thử nói dài hơn 1–2 câu để luyện độ trôi chảy.'
+    };
+  }
+
+  /**
+   * 5D. NEW — AI Custom Diagnostic Workout Generator (Mixed Cloze MCQ / Collocation / Typing)
+   */
+  async function generateSmartPracticeSet(wordsPool = [], options = {}) {
+    const count = Math.max(3, Math.min(10, Number(options.count) || 6));
+    const list = (wordsPool || []).filter(w => w && w.word && w.meaning);
+    if (list.length === 0) return [];
+
+    // Prioritize due / unmastered / recently missed words
+    const ranked = [...list].sort((a, b) => {
+      const scoreOf = (w) => {
+        let sc = 0;
+        if (w.status !== 'mastered') sc += 3;
+        if (w.lastStudyResult === 'need_review') sc += 4;
+        if (w.savedFromQuestion) sc += 2;
+        if (!w.nextReview || w.nextReview <= Date.now() + 60000) sc += 2;
+        return sc + Math.random() * 1.5;
+      };
+      return scoreOf(b) - scoreOf(a);
+    });
+
+    const chosen = ranked.slice(0, Math.min(count, ranked.length));
+    const fallbackDistractors = Object.entries(LEXICAL_DB).map(([k, v]) => ({ word: k, meaning: v.meaning }));
+    const allPool = [...list, ...fallbackDistractors];
+
+    return chosen.map((w, idx) => {
+      const qType = idx % 3 === 0 ? 'cloze_mcq' : idx % 3 === 1 ? 'meaning_match' : 'active_typing';
+      const distractors = allPool
+        .filter(x => x.word.toLowerCase() !== w.word.toLowerCase())
+        .sort(() => Math.random() - 0.5)
+        .slice(0, 3);
+
+      if (qType === 'cloze_mcq') {
+        const cleanEx = (w.example && !/Mastering the word "/i.test(w.example)) ? w.example : '';
+        const esc = w.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const re = new RegExp(`\\b${esc}\\b`, 'i');
+        const prompt = cleanEx && re.test(cleanEx)
+          ? cleanEx.replace(re, '______')
+          : `Trong ngữ cảnh diễn đạt "${w.meaning}", chọn từ/cụm từ chuẩn xác nhất: ______`;
+        const optionsArr = [w.word, ...distractors.map(d => d.word)].sort(() => Math.random() - 0.5);
+        return {
+          type: 'cloze_mcq',
+          wordId: w.id,
+          word: w.word,
+          prompt,
+          subHint: `Gợi ý nghĩa: ${w.meaning}`,
+          options: optionsArr,
+          answer: w.word,
+          explanationVi: `Đáp án đúng là "${w.word}" (${w.pos || 'vocab'}) nghĩa là "${w.meaning}".`
+        };
+      }
+
+      if (qType === 'meaning_match') {
+        const optionsArr = [w.meaning, ...distractors.map(d => d.meaning)].sort(() => Math.random() - 0.5);
+        return {
+          type: 'meaning_match',
+          wordId: w.id,
+          word: w.word,
+          prompt: `Chọn nghĩa tiếng Việt chính xác của: "${w.word}"`,
+          subHint: `${w.ipa || ''} ${w.pos ? `• ${w.pos}` : ''}`.trim(),
+          options: optionsArr,
+          answer: w.meaning,
+          explanationVi: `"${w.word}" mang nghĩa "${w.meaning}". ${w.mnemonic || buildSmartMnemonic(w.word, w.meaning, w.pos, 3)}`
+        };
+      }
+
+      const masked = w.word
+        .split('')
+        .map((ch, i) => (ch === ' ' || ch === '-' || i === 0 ? ch : '_'))
+        .join(' ');
+      return {
+        type: 'active_typing',
+        wordId: w.id,
+        word: w.word,
+        prompt: `Gõ lại từ/cụm từ tiếng Anh mang nghĩa: "${w.meaning}"`,
+        subHint: `Gợi ý chữ cái: ${masked}`,
+        options: [],
+        answer: w.word,
+        explanationVi: `Đáp án chuẩn: "${w.word}" (${w.pos || 'vocab'}). Hãy nghe lại phát âm để ghi sâu hơn!`
+      };
+    });
+  }
+
+  /**
+   * 6. Contrastive Quiz Mistake Explanation
    */
   async function explainQuizMistake(targetWordObj, chosenText) {
     if (isCloudConfigured()) {
       try {
-        const sys = 'Giải thích ngắn gọn trong 2 câu tiếng Việt vì sao đáp án đúng phù hợp hơn đáp án người học chọn nhầm.';
+        const sys = 'Giải thích ngắn gọn trong 2 câu tiếng Việt vì sao đáp án đúng phù hợp hơn đáp án người học chọn nhầm, kèm 1 mẹo nhớ ngắn.';
         const prompt = `Từ đang hỏi: "${targetWordObj.word}" (${targetWordObj.pos}, nghĩa đúng: "${targetWordObj.meaning}"). Người học chọn nhầm: "${chosenText}".`;
         const reply = await callCloudLLM(sys, prompt, false);
         if (reply) return reply;
       } catch (_) { /* fallback */ }
     }
-    return `Từ "${targetWordObj.word}" (${targetWordObj.pos || 'vocab'}) mang nghĩa chính xác là "${targetWordObj.meaning}", khác với lựa chọn "${chosenText}". Mẹo nhớ nhanh: ${targetWordObj.mnemonic || buildSmartMnemonic(targetWordObj.word, targetWordObj.meaning, targetWordObj.pos)}`;
+    return `Phân biệt nhanh: "${targetWordObj.word}" (${targetWordObj.pos || 'vocab'}) có nghĩa chuẩn là "${targetWordObj.meaning}", khác với "${chosenText}". Mẹo nhớ: ${targetWordObj.mnemonic || buildSmartMnemonic(targetWordObj.word, targetWordObj.meaning, targetWordObj.pos, 0)}`;
   }
+
+  /**
+   * 8. Deep AI Grammar Tutor Explanation for Tense / Exam Questions
+   */
+  async function explainGrammarQuestion(questionPrompt, correctAnswer, userAnswer, baseExplanation) {
+    if (isCloudConfigured()) {
+      try {
+        const sys = 'Bạn là giáo viên luyện thi THPT Quốc Gia & IELTS/TOEIC. Hãy giải thích ngắn gọn trong 3-4 dòng: (1) Dấu hiệu nhận biết trong câu, (2) Công thức thì áp dụng, và (3) Vì sao đáp án người học chọn chưa đúng.';
+        const prompt = `Câu hỏi: "${questionPrompt}"\nĐáp án đúng: "${correctAnswer}"\nNgười học chọn/điền: "${userAnswer || '(Bỏ trống)'}"\nGhi chú gốc: "${baseExplanation || ''}"`;
+        const reply = await callCloudLLM(sys, prompt, false);
+        if (reply) return reply;
+      } catch (_) { /* fallback */ }
+    }
+    const userNote = userAnswer
+      ? `• Bạn chọn/điền: "${userAnswer}" — chưa khớp đáp án "${correctAnswer}".\n`
+      : `• Đáp án chuẩn: "${correctAnswer}".\n`;
+    return `${userNote}• Phân tích: ${baseExplanation || 'Hãy chú ý trạng từ chỉ thời gian và sự hòa hợp giữa chủ ngữ với động từ trong câu.'}`;
+  }
+
 
   /**
    * 7. Generate custom examples in a specific tense using user's vocabulary
@@ -1118,25 +1866,11 @@ Trả về JSON:
     };
     return templates[tenseObj.id] || templates.present_simple;
   }
-  /**
-   * 8. Deep AI Grammar Tutor Explanation for Tense / Exam Questions
-   */
-  async function explainGrammarQuestion(questionPrompt, correctAnswer, userAnswer, baseExplanation) {
-    if (isCloudConfigured()) {
-      try {
-        const sys = 'Bạn là giáo viên luyện thi THPT Quốc Gia & IELTS/TOEIC. Hãy giải thích ngắn gọn trong 3-4 dòng: (1) Dấu hiệu nhận biết trong câu, (2) Công thức thì áp dụng, và (3) Vì sao đáp án người học chọn chưa đúng.';
-        const prompt = `Câu hỏi: "${questionPrompt}"\nĐáp án đúng: "${correctAnswer}"\nNgười học chọn/điền: "${userAnswer || '(Bỏ trống)'}"\nGhi chú gốc: "${baseExplanation || ''}"`;
-        const reply = await callCloudLLM(sys, prompt, false);
-        if (reply) return reply;
-      } catch (_) { /* fallback */ }
-    }
-    const userNote = userAnswer
-      ? `Bạn đã chọn/điền "${userAnswer}", chưa khớp với cấu trúc yêu cầu ("${correctAnswer}"). `
-      : `Bạn chưa điền đáp án cho câu này (đáp án chuẩn là "${correctAnswer}"). `;
-    return `${userNote}${baseExplanation || 'Hãy chú ý trạng từ chỉ thời gian và sự hòa hợp giữa chủ ngữ với động từ trong câu.'}`;
-  }
 
   window.VocabAIEngine = {
+    PROVIDER_PRESETS,
+    ROLEPLAY_SCENARIOS,
+    MNEMONIC_STRATEGIES,
     getSettings,
     saveSettings,
     isCloudConfigured,
@@ -1146,7 +1880,11 @@ Trả về JSON:
     enrichWordList,
     generateMnemonic,
     generateContextualStory,
+    generateWritingPromptIdea,
     evaluateUserSentence,
+    exploreWordDeep,
+    generateRoleplayTurn,
+    generateSmartPracticeSet,
     explainQuizMistake,
     generateTenseExamplesWithVocab,
     explainGrammarQuestion,

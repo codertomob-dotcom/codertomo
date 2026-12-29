@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=14" />
+  <link rel="stylesheet" href="styles.css?v=15" />
 </head>
 <body>
   <div class="atelier-ambient" aria-hidden="true"></div>
@@ -542,36 +542,200 @@
 
         <!-- TAB 6: AI STUDIO -->
         <section id="panel-ai-studio" class="tab-panel">
-          <div class="studio-grid">
+          <!-- AI Studio Submode Navigation -->
+          <div class="card submode-bar ai-studio-nav">
+            <div class="submode-switch" role="tablist" aria-label="Không gian AI Studio">
+              <button id="btn-studio-tab-story" class="submode-btn active" data-studio-tab="story" type="button">Sáng Tác &amp; Đọc Hiểu</button>
+              <button id="btn-studio-tab-tutor" class="submode-btn" data-studio-tab="tutor" type="button">Gia Sư Chấm Câu</button>
+              <button id="btn-studio-tab-roleplay" class="submode-btn" data-studio-tab="roleplay" type="button">Nhập Vai Hội Thoại</button>
+              <button id="btn-studio-tab-lexical" class="submode-btn" data-studio-tab="lexical" type="button">Bản Đồ 360° &amp; Bài Tập</button>
+            </div>
+            <div class="inline-cluster">
+              <span id="studio-engine-pill" class="ai-badge">Hybrid AI v2</span>
+              <button id="btn-studio-open-config" class="btn btn-soft btn-xs btn-nowrap" type="button">Đổi Model AI</button>
+            </div>
+          </div>
+
+          <!-- PANE 1: MULTI-FORMAT BILINGUAL GENERATOR + INTERACTIVE CLOZE -->
+          <div id="studio-pane-story" class="studio-pane">
             <div class="card">
-              <h2 class="panel-heading">AI Tạo Truyện Chêm Song Ngữ</h2>
-              <p class="panel-sub">Chọn 3–7 từ vựng bạn muốn ôn tập. AI sẽ dệt chúng thành một câu chuyện song ngữ có ngữ cảnh (nhấp vào từ in đậm để nghe phát âm).</p>
+              <div class="panel-row-between gap-sm mb-sm">
+                <div>
+                  <h2 class="panel-heading">AI Sáng Tác Đa Định Dạng &amp; Đọc Hiểu Song Ngữ</h2>
+                  <p class="panel-sub mb-0">Chọn 3–7 từ vựng từ bộ từ của bạn. AI dệt thành truyện ngắn, hội thoại 2 người, đoạn IELTS, email hoặc kịch bản Podcast kèm bài tập điền từ ngay trên đoạn văn.</p>
+                </div>
+              </div>
 
-              <label class="field-label" for="story-topic-input">Chủ đề câu chuyện:</label>
-              <input id="story-topic-input" class="input" type="text" value="Công nghệ AI &amp; Hành trình phát triển bản thân" />
+              <div class="story-controls-grid">
+                <div>
+                  <label class="field-label" for="story-topic-input">Chủ đề nội dung:</label>
+                  <input id="story-topic-input" class="input" type="text" value="Công nghệ AI &amp; Hành trình phát triển bản thân" />
+                </div>
+                <div>
+                  <label class="field-label" for="story-deck-filter">Lọc từ theo bộ:</label>
+                  <select id="story-deck-filter" class="select"></select>
+                </div>
+                <div>
+                  <label class="field-label" for="story-format-select">Định dạng bài viết:</label>
+                  <select id="story-format-select" class="select">
+                    <option value="story">Truyện ngắn song ngữ</option>
+                    <option value="dialogue">Hội thoại 2 người (Alex &amp; Minh)</option>
+                    <option value="ielts">Đoạn văn học thuật IELTS</option>
+                    <option value="email">Email công việc chuyên nghiệp</option>
+                    <option value="podcast">Kịch bản Podcast / Vlog</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="field-label" for="story-level-select">Trình độ CEFR:</label>
+                  <select id="story-level-select" class="select">
+                    <option value="A2-B1">A2–B1 (Dễ hiểu)</option>
+                    <option value="B2" selected>B2 (Trung cấp cao)</option>
+                    <option value="C1">C1 (Học thuật / Nâng cao)</option>
+                  </select>
+                </div>
+              </div>
 
-              <div class="field-label mt-sm">Chọn từ vựng đưa vào truyện:</div>
+              <div class="panel-row-between mt-sm">
+                <div class="field-label mb-0">Chọn từ vựng mục tiêu (tối đa 7 từ):</div>
+                <div class="btn-row">
+                  <button id="btn-story-random" class="btn btn-secondary btn-xs" type="button">Chọn ngẫu nhiên 5</button>
+                  <button id="btn-story-due" class="btn btn-soft btn-xs" type="button">Chọn 5 từ cần ôn</button>
+                  <button id="btn-story-clear" class="btn btn-danger-ghost btn-xs" type="button">Bỏ chọn</button>
+                </div>
+              </div>
               <div id="story-word-chips" class="chip-selector"></div>
 
-              <button id="btn-generate-story" class="btn btn-primary btn-full" type="button">AI Viết Truyện Ngữ Cảnh</button>
+              <button id="btn-generate-story" class="btn btn-primary btn-full" type="button">AI Sáng Tác Nội Dung Ngữ Cảnh</button>
 
               <div id="story-output-box" class="studio-output hidden"></div>
             </div>
+          </div>
 
+          <!-- PANE 2: 14-RULE SENTENCE TUTOR & 3-TIER UPGRADER -->
+          <div id="studio-pane-tutor" class="studio-pane hidden">
             <div class="card">
-              <h2 class="panel-heading">Gia Sư AI Chấm Câu &amp; Nâng Cấp C1</h2>
-              <p class="panel-sub">Cách nhớ từ lâu nhất là tự đặt câu. Chọn 1 từ mục tiêu và viết câu của bạn để AI chấm điểm ngữ pháp &amp; gợi ý cách diễn đạt chuẩn C1.</p>
+              <h2 class="panel-heading">Gia Sư AI Chấm Câu, Bắt Lỗi &amp; Nâng Cấp B2/C1</h2>
+              <p class="panel-sub">Tự đặt câu với từ vựng mục tiêu. Hệ thống chấm 3 tiêu chí (Ngữ pháp, Từ vựng, Độ tự nhiên), chỉ rõ lỗi cụ thể, sửa lại câu của bạn và nâng cấp lên B2 &amp; C1.</p>
 
-              <label class="field-label" for="tutor-word-select">Từ vựng mục tiêu:</label>
-              <select id="tutor-word-select" class="select"></select>
+              <div class="story-controls-grid story-controls-2">
+                <div>
+                  <label class="field-label" for="tutor-deck-filter">Lọc theo bộ từ:</label>
+                  <select id="tutor-deck-filter" class="select"></select>
+                </div>
+                <div>
+                  <label class="field-label" for="tutor-word-select">Từ vựng mục tiêu:</label>
+                  <select id="tutor-word-select" class="select"></select>
+                </div>
+              </div>
 
               <div id="tutor-word-info" class="vocab-mnemonic mt-sm"></div>
 
-              <textarea id="tutor-sentence-input" class="textarea mt-sm" rows="4" placeholder="Viết câu tiếng Anh của bạn có chứa từ trên..."></textarea>
+              <div class="panel-row-between mt-sm">
+                <label class="field-label mb-0" for="tutor-sentence-input">Câu tiếng Anh của bạn:</label>
+                <button id="btn-tutor-prompt-idea" class="btn btn-soft btn-xs" type="button">Gợi ý tình huống đặt câu</button>
+              </div>
+              <div id="tutor-prompt-box" class="vocab-mnemonic mt-xs hidden"></div>
 
-              <button id="btn-evaluate-sentence" class="btn btn-primary btn-full mt-sm" type="button">AI Chấm Điểm &amp; Góp Ý</button>
+              <textarea id="tutor-sentence-input" class="textarea mt-xs" rows="4" placeholder="Viết câu tiếng Anh của bạn có chứa từ mục tiêu..."></textarea>
+
+              <button id="btn-evaluate-sentence" class="btn btn-primary btn-full mt-sm" type="button">AI Chấm Điểm &amp; Phân Tích 3 Tiêu Chí</button>
 
               <div id="tutor-output-box" class="studio-output hidden"></div>
+            </div>
+          </div>
+
+          <!-- PANE 3: INTERACTIVE AI ROLEPLAY CHAT -->
+          <div id="studio-pane-roleplay" class="studio-pane hidden">
+            <div class="card rp-card">
+              <div class="panel-row-between gap-sm mb-sm">
+                <div>
+                  <h2 class="panel-heading">Phòng Nhập Vai Hội Thoại AI</h2>
+                  <p class="panel-sub mb-0">Thực hành trò chuyện theo kịch bản thực tế, hoàn thành 3 từ nhiệm vụ từ kho từ của bạn và nhận góp ý ngữ pháp ngay trong từng lượt nói.</p>
+                </div>
+                <div id="rp-mission-score" class="stat-pill stat-pill-accent">Nhiệm vụ: <strong>0/3</strong></div>
+              </div>
+
+              <div class="story-controls-grid story-controls-3 mb-sm">
+                <div>
+                  <label class="field-label" for="rp-scenario-select">Bối cảnh nhập vai:</label>
+                  <select id="rp-scenario-select" class="select"></select>
+                </div>
+                <div>
+                  <label class="field-label" for="rp-deck-select">Nguồn từ nhiệm vụ:</label>
+                  <select id="rp-deck-select" class="select"></select>
+                </div>
+                <div class="rp-start-col">
+                  <button id="btn-rp-new-session" class="btn btn-soft btn-full" type="button">Bắt đầu hội thoại mới</button>
+                </div>
+              </div>
+
+              <div class="rp-mission-bar">
+                <span class="rp-mission-label">Từ nhiệm vụ cần dùng:</span>
+                <div id="rp-mission-chips" class="rp-mission-chips"></div>
+              </div>
+
+              <div id="rp-chat-log" class="rp-chat-log" aria-live="polite"></div>
+
+              <div id="rp-hint-box" class="vocab-mnemonic mt-xs hidden"></div>
+
+              <div class="rp-input-bar mt-sm">
+                <button id="btn-rp-mic" class="btn-icon btn-mic" type="button" title="Nói bằng micro (Speech-to-Text)" aria-label="Nhập giọng nói">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+                </button>
+                <input id="rp-user-input" class="input" type="text" placeholder="Nhập câu trả lời bằng tiếng Anh (hoặc nhấn micro để nói)..." autocomplete="off" />
+                <button id="btn-rp-hint" class="btn btn-secondary btn-nowrap" type="button">Gợi ý</button>
+                <button id="btn-rp-send" class="btn btn-primary btn-nowrap" type="button">Gửi</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- PANE 4: 360° LEXICAL MAP & AI DIAGNOSTIC WORKOUT -->
+          <div id="studio-pane-lexical" class="studio-pane hidden">
+            <div class="studio-grid">
+              <!-- Left: 360° Lexical Map -->
+              <div class="card">
+                <h2 class="panel-heading">Bản Đồ Từ Vựng AI 360°</h2>
+                <p class="panel-sub">Tra cứu sâu bất kỳ từ/cụm nào: họ từ (word family), collocation tự nhiên, đồng/trái nghĩa và 3 ví dụ theo ngữ cảnh Giao tiếp – Công việc – IELTS.</p>
+
+                <div class="input-action-row">
+                  <input id="lex-search-input" class="input" type="text" placeholder="Gõ 1 từ tiếng Anh (VD: resilient, achieve, do exercise)..." autocomplete="off" />
+                  <button id="btn-lex-analyze" class="btn btn-primary btn-nowrap" type="button">Phân Tích</button>
+                </div>
+                <div class="panel-row-between mt-xs">
+                  <span class="muted-label">Mẹo: cũng có thể bấm icon la bàn trên từng thẻ từ ở Kho Từ Vựng.</span>
+                  <button id="btn-lex-random" class="btn btn-soft btn-xs" type="button">Từ ngẫu nhiên</button>
+                </div>
+
+                <div id="lex-output-box" class="studio-output hidden"></div>
+              </div>
+
+              <!-- Right: AI Diagnostic Workout -->
+              <div class="card">
+                <h2 class="panel-heading">AI Chẩn Đoán &amp; Bài Tập Cá Nhân Hóa</h2>
+                <p class="panel-sub">AI tự ưu tiên các từ bạn sắp quên, chưa thuộc hoặc vừa trả lời sai để tạo đề luyện hỗn hợp (Điền ngữ cảnh, Chọn nghĩa &amp; Tự gõ chính tả).</p>
+
+                <div id="coach-diagnostic-box" class="vocab-mnemonic mb-sm"></div>
+
+                <div class="story-controls-grid story-controls-2 mb-sm">
+                  <div>
+                    <label class="field-label" for="coach-deck-select">Chọn bộ từ:</label>
+                    <select id="coach-deck-select" class="select"></select>
+                  </div>
+                  <div>
+                    <label class="field-label" for="coach-qcount-select">Số lượng câu:</label>
+                    <select id="coach-qcount-select" class="select">
+                      <option value="5">5 câu nhanh</option>
+                      <option value="6" selected>6 câu tiêu chuẩn</option>
+                      <option value="8">8 câu chuyên sâu</option>
+                      <option value="10">10 câu toàn diện</option>
+                    </select>
+                  </div>
+                </div>
+
+                <button id="btn-gen-ai-workout" class="btn btn-primary btn-full" type="button">AI Tạo Đề Luyện Lỗ Hổng</button>
+
+                <div id="coach-workout-box" class="studio-output hidden"></div>
+              </div>
             </div>
           </div>
         </section>
@@ -1058,7 +1222,15 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
-      <p class="panel-sub">Mặc định ứng dụng dùng <strong>Smart Local AI</strong> hoạt động tức thì không cần khóa. Bạn có thể nhập <strong>Google Gemini API Key</strong> để sử dụng AI đám mây mạnh mẽ hơn.</p>
+      <p class="panel-sub">Mặc định dùng <strong>Smart Local Hybrid v2</strong> (không cần key). Chọn nhanh 1 cấu hình bên dưới để nối API miễn phí/đám mây (Gemini, Groq, OpenRouter, OpenAI):</p>
+
+      <div id="ai-preset-pills" class="ai-preset-bar mb-sm">
+        <button class="ai-preset-pill" data-preset="smart-local" type="button">Local Hybrid v2</button>
+        <button class="ai-preset-pill" data-preset="gemini-flash" type="button">Gemini 2.5 Flash</button>
+        <button class="ai-preset-pill" data-preset="groq-llama" type="button">Groq Llama 3.3</button>
+        <button class="ai-preset-pill" data-preset="openrouter-free" type="button">OpenRouter Free</button>
+        <button class="ai-preset-pill" data-preset="openai-mini" type="button">OpenAI GPT-4o-mini</button>
+      </div>
 
       <div class="modal-form-stack">
         <div>
@@ -1077,7 +1249,7 @@
 
         <div id="ai-model-group">
           <label class="field-label" for="ai-model-input">Tên Model:</label>
-          <input id="ai-model-input" class="input" type="text" value="gemini-4-hydrogen" placeholder="gemini-4-hydrogen, gemini-3.5-flash-lite hoặc gpt-4o-mini" />
+          <input id="ai-model-input" class="input" type="text" value="gemini-2.5-flash" placeholder="gemini-2.5-flash, llama-3.3-70b-versatile hoặc gpt-4o-mini" />
         </div>
 
         <div id="ai-baseurl-group" class="hidden">
@@ -1097,11 +1269,11 @@
 
   <div id="toast-container" class="toast-container"></div>
 
-  <script src="ai-engine.js?v=14"></script>
-  <script src="file-parser.js?v=14"></script>
+  <script src="ai-engine.js?v=15"></script>
+  <script src="file-parser.js?v=15"></script>
   <script src="tenses-exam.js?v=11"></script>
   <script src="cloud-sync.js?v=11"></script>
-  <script src="app.js?v=14"></script>
-  <script src="luxury-3d.js?v=14"></script>
+  <script src="app.js?v=15"></script>
+  <script src="luxury-3d.js?v=15"></script>
 </body>
 </html>
