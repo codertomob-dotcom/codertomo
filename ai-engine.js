@@ -654,23 +654,80 @@
     }
   }
 
+  const COMMON_VI_GLOSSARY = {
+    'do exercise': 'tập thể dục',
+    'do gardening': 'làm vườn',
+    'do homework': 'làm bài tập về nhà',
+    'do karate': 'tập võ karate',
+    'do nothing': 'không làm gì cả',
+    'do yoga': 'tập yoga',
+    'do housework': 'làm việc nhà',
+    'do sport': 'chơi thể thao',
+    'go fishing': 'đi câu cá',
+    'go cycling': 'đi đạp xe',
+    'go swimming': 'đi bơi',
+    'go running': 'đi chạy bộ',
+    'go hiking': 'đi bộ đường dài / leo núi',
+    'go shopping': 'đi mua sắm',
+    'go surfing': 'đi lướt sóng',
+    'go clubbing': 'đi câu lạc bộ đêm',
+    'go jogging': 'đi chạy bộ chậm',
+    'go home': 'về nhà',
+    'play games': 'chơi trò chơi',
+    'play cards': 'chơi bài',
+    'play football': 'chơi bóng đá',
+    'play tennis': 'chơi quần vợt',
+    'play the piano': 'chơi đàn piano',
+    'play golf': 'chơi gôn',
+    'footballer': 'cầu thủ bóng đá',
+    'runner': 'người chạy bộ / vận động viên chạy',
+    'boxer': 'võ sĩ quyền anh',
+    'swimmer': 'vận động viên bơi lội',
+    'golfer': 'tay gôn / người chơi gôn',
+    'surfer': 'người lướt sóng',
+    'tennis player': 'tay vợt / cầu thủ quần vợt',
+    'squash player': 'người chơi bóng quần',
+    'baseball player': 'cầu thủ bóng chày',
+    'chess player': 'kỳ thủ cờ vua',
+    'athlete': 'vận động viên điền kinh',
+    'cyclist': 'người đi / đua xe đạp',
+    'gymnast': 'vận động viên thể dục dụng cụ',
+    'racing driver': 'tay đua ô tô',
+    'motorcyclist': 'người đi / đua xe mô tô',
+    'by bicycle': 'bằng xe đạp',
+    'by bus': 'bằng xe buýt',
+    'by lorry': 'bằng xe tải',
+    'by motorbike': 'bằng xe máy',
+    'by plane': 'bằng máy bay',
+    'by train': 'bằng tàu hỏa',
+    'in my car': 'trong ô tô của tôi',
+    'in a taxi': 'trong xe taxi',
+    'on a ferry': 'trên phà',
+    'on a ship': 'trên tàu thủy',
+    'on foot': 'đi bộ'
+  };
+
   async function localEnrichSingleWord(item, sourceSentence = '') {
     const rawWord = (item.word || '').trim();
     const lemma = normalizeLemma(rawWord);
-    const known = LEXICAL_DB[rawWord.toLowerCase()] || LEXICAL_DB[lemma];
+    const lowerRaw = rawWord.toLowerCase();
+    const known = LEXICAL_DB[lowerRaw] || LEXICAL_DB[lemma];
+    const glossaryMeaning = COMMON_VI_GLOSSARY[lowerRaw] || '';
     const morph = inferMorphology(rawWord);
 
     let dictHint = null;
-    if (!known && (!item.ipa || !item.example || !item.meaning)) {
+    const isMultiWord = /\s/.test(rawWord);
+    if (!known && !glossaryMeaning && !isMultiWord && (!item.ipa || !item.example || !item.meaning)) {
       dictHint = await fetchPublicDictionaryHint(lemma);
     }
 
-    const pos = item.pos || known?.pos || dictHint?.pos || morph.pos;
+    const pos = item.pos || known?.pos || dictHint?.pos || (isMultiWord ? 'phrase' : morph.pos);
     const ipa = item.ipa || known?.ipa || dictHint?.ipa || `/${rawWord.toLowerCase()}/`;
-    const level = item.level || known?.level || morph.level;
+    const level = item.level || known?.level || (isMultiWord ? 'A2-B1' : morph.level);
     const meaning = item.meaning
       || known?.meaning
-      || (dictHint?.englishDef ? `[EN] ${dictHint.englishDef}` : `Từ vựng học thuật (${pos}) — nhấn sửa để tinh chỉnh nghĩa tiếng Việt`);
+      || glossaryMeaning
+      || (dictHint?.englishDef ? `[EN] ${dictHint.englishDef}` : `Từ vựng (${pos}) — nhấn sửa để bổ sung nghĩa tiếng Việt`);
     const example = item.example
       || sourceSentence
       || known?.example
@@ -817,9 +874,14 @@ Trả về ĐÚNG MỘT MẢNG JSON các object có cấu trúc:
       }
     }
 
-    const results = [];
-    for (const it of items) {
-      results.push(await localEnrichSingleWord(it));
+    const results = new Array(items.length);
+    const CHUNK = 8;
+    for (let i = 0; i < items.length; i += CHUNK) {
+      const slice = items.slice(i, i + CHUNK);
+      const enrichedChunk = await Promise.all(slice.map(it => localEnrichSingleWord(it)));
+      for (let j = 0; j < enrichedChunk.length; j++) {
+        results[i + j] = enrichedChunk[j];
+      }
     }
     return results;
   }

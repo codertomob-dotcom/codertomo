@@ -492,7 +492,7 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
     tbody.innerHTML = state.previewItems.map((it, idx) => `
       <tr data-idx="${idx}">
         <td><input type="checkbox" class="js-prev-chk" data-idx="${idx}" ${it.selected ? 'checked' : ''} /></td>
-        <td><input type="text" class="js-prev-field" data-idx="${idx}" data-field="word" value="${escapeHtml(it.word)}" /></td>
+        <td><input type="text" class="js-prev-field" data-idx="${idx}" data-field="word" value="${escapeHtml(it.word)}" style="min-width:165px;" /></td>
         <td><input type="text" class="js-prev-field" data-idx="${idx}" data-field="ipa" value="${escapeHtml(it.ipa)}" style="min-width:95px;" /></td>
         <td><input type="text" class="js-prev-field" data-idx="${idx}" data-field="pos" value="${escapeHtml(it.pos)}" style="min-width:70px;" /></td>
         <td><input type="text" class="js-prev-field" data-idx="${idx}" data-field="meaning" value="${escapeHtml(it.meaning)}" style="min-width:170px;" /></td>
@@ -542,6 +542,19 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
     if (missingDetails && items.length <= 25) {
       setUploadBanner(`🤖 Đã đọc ${items.length} từ từ "${parsed.fileName}". AI đang tự động bổ sung phiên âm IPA, nghĩa và ví dụ còn thiếu...`, 'info');
       items = await window.VocabAIEngine.enrichWordList(items);
+    } else if (items.length > 25) {
+      const missingMeaningIndices = [];
+      items.forEach((it, idx) => {
+        if (!String(it.meaning || '').trim()) missingMeaningIndices.push(idx);
+      });
+      if (missingMeaningIndices.length > 0) {
+        setUploadBanner(`🤖 Đã tách được ${items.length} từ từ "${parsed.fileName}". Đang bổ sung nghĩa cho ${missingMeaningIndices.length} mục còn trống...`, 'info');
+        const missingSubset = missingMeaningIndices.map(idx => items[idx]);
+        const enrichedSubset = await window.VocabAIEngine.enrichWordList(missingSubset);
+        missingMeaningIndices.forEach((targetIdx, k) => {
+          items[targetIdx] = { ...items[targetIdx], ...enrichedSubset[k] };
+        });
+      }
     }
 
     renderPreviewTable(items, cleanDeckName);
