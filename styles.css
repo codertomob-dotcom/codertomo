@@ -1258,8 +1258,8 @@ label.drop-zone:focus-within {
 .section-spacer { margin-bottom: 16px; }
 
 .select-compact { width: 82px; padding: 6px 8px; }
-.select-study-deck { min-width: 195px; width: auto; }
-.select-quiz-mode { min-width: 210px; width: auto; }
+.select-study-deck { min-width: 155px; max-width: 188px; width: auto; }
+.select-quiz-mode { min-width: 175px; max-width: 210px; width: auto; }
 .select-tense-group { min-width: 235px; width: auto; }
 .select-drill-type { min-width: 230px; width: auto; }
 .select-exam-mode { min-width: 295px; width: auto; }
@@ -3210,7 +3210,7 @@ label.drop-zone:focus-within {
     gap: 6px;
   }
 
-  .stat-pill {
+  .header-stats .stat-pill {
     padding: 4px 6px;
     justify-content: center;
     flex-direction: column;
@@ -3218,11 +3218,11 @@ label.drop-zone:focus-within {
     border-radius: 10px;
   }
 
-  .stat-label {
+  .header-stats .stat-label {
     font-size: 0.58rem;
   }
 
-  .stat-pill strong {
+  .header-stats .stat-pill strong {
     font-size: 0.82rem;
   }
 
@@ -3270,6 +3270,7 @@ label.drop-zone:focus-within {
     flex: 1 1 100%;
     width: 100%;
     min-width: 0;
+    max-width: none;
   }
 
   .toolbar-buttons {

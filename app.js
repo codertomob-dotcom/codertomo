@@ -120,7 +120,7 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
 
   const state = {
     words: [],
-    meta: { streak: 1, lastStudyDate: '', theme: 'dark' },
+    meta: { streak: 1, lastStudyDate: '', theme: 'dark', quizSound: true },
     previewItems: [],
     fcQueue: [],
     fcIndex: 0,
@@ -176,7 +176,9 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
     trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>',
     folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>',
     compass: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
-    user: '<svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>'
+    user: '<svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+    speakBtn: '<svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
+    muteBtn: '<svg class="btn-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>'
   };
 
   function updateThemeToggleButton(theme) {
@@ -185,6 +187,16 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
     btn.innerHTML = theme === 'dark' ? UI_ICONS.sun : UI_ICONS.moon;
     btn.setAttribute('aria-label', theme === 'dark' ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối');
     btn.title = theme === 'dark' ? 'Chuyển sang giao diện Sáng (Alabaster)' : 'Chuyển sang giao diện Tối (Obsidian)';
+  }
+
+  function updateQuizSoundButton() {
+    const btn = document.getElementById('btn-quiz-sound-toggle');
+    if (!btn) return;
+    const on = state.meta.quizSound !== false;
+    btn.className = on ? 'btn btn-soft btn-xs btn-nowrap' : 'btn btn-secondary btn-xs btn-nowrap';
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.title = on ? 'Âm thanh trắc nghiệm đang Bật (Nhấn để tắt)' : 'Âm thanh trắc nghiệm đang Tắt (Nhấn để bật)';
+    btn.innerHTML = `${on ? UI_ICONS.speakBtn : UI_ICONS.muteBtn}<span>Âm thanh: ${on ? 'Bật' : 'Tắt'}</span>`;
   }
 
   function showToast(msg, opts = {}) {
@@ -803,6 +815,7 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
     state.quizCombo = 0;
     document.getElementById('quiz-active-area').classList.remove('hidden');
     document.getElementById('quiz-result-area').classList.add('hidden');
+    updateQuizSoundButton();
     updateQuizPills();
     renderQuizQuestion();
   }
@@ -840,7 +853,7 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
     `).join('');
   }
 
-  async function handleQuizOptionClick(btn) {
+  function handleQuizOptionClick(btn) {
     const q = state.quizQuestions[state.quizIndex];
     if (!q) return;
 
@@ -852,24 +865,25 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
       if (b.dataset.opt === q.correct) b.classList.add('correct');
     });
 
+    if (state.meta.quizSound !== false) {
+      speakText(q.wordObj.word);
+    }
+
+    const ipaPart = q.wordObj.ipa ? ` (${escapeHtml(q.wordObj.ipa)})` : '';
     const fb = document.getElementById('quiz-feedback-box');
     fb.classList.remove('hidden');
+    fb.style.display = 'block';
 
     if (isCorrect) {
       state.quizScore++;
       state.quizCombo++;
-      speakText(q.wordObj.word);
       fb.className = 'status-banner success';
-      fb.style.display = 'block';
-      fb.innerHTML = `<div>✅ Chính xác! <strong>"${escapeHtml(q.wordObj.word)}"</strong> (${escapeHtml(q.wordObj.ipa || '')}) = ${escapeHtml(q.wordObj.meaning)}.</div>`;
+      fb.innerHTML = `<div>✅ Chính xác! <strong>"${escapeHtml(q.wordObj.word)}"</strong>${ipaPart} = ${escapeHtml(q.wordObj.meaning)}.</div>`;
     } else {
       btn.classList.add('wrong');
       state.quizCombo = 0;
-      fb.className = 'status-banner info';
-      fb.style.display = 'block';
-      fb.textContent = '🤖 AI đang phân tích lỗi sai giúp bạn...';
-      const explanation = await window.VocabAIEngine.explainQuizMistake(q.wordObj, chosen);
-      fb.innerHTML = `<div>💡 <strong>Giải thích AI:</strong> ${escapeHtml(explanation)}</div>`;
+      fb.className = 'status-banner error';
+      fb.innerHTML = `<div>❌ Chưa đúng — Đáp án đúng là <strong>"${escapeHtml(q.correct)}"</strong> (<strong>"${escapeHtml(q.wordObj.word)}"</strong>${ipaPart}: ${escapeHtml(q.wordObj.meaning)}).</div>`;
     }
 
     markWordRecentlyStudied(q.wordObj.id, 'Trắc nghiệm từ', isCorrect ? 'good' : 'need_review');
@@ -2943,6 +2957,16 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
       renderQuizQuestion();
     });
     document.getElementById('btn-quiz-restart').addEventListener('click', initQuiz);
+    document.getElementById('btn-quiz-sound-toggle')?.addEventListener('click', () => {
+      const nextOn = state.meta.quizSound === false;
+      state.meta.quizSound = nextOn;
+      if (!nextOn && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try { window.speechSynthesis.cancel(); } catch (_) { /* ignore */ }
+      }
+      updateQuizSoundButton();
+      saveState();
+      showToast(nextOn ? '🔊 Đã bật âm thanh trắc nghiệm' : '🔇 Đã tắt âm thanh trắc nghiệm', { duration: 1800 });
+    });
 
     // Dictation
     document.getElementById('dict-deck-select').addEventListener('change', initDictation);
@@ -3244,16 +3268,18 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
       });
       const fb = document.getElementById('nb-quiz-feedback');
       fb.classList.remove('hidden');
+      const nbIpa = q.wordObj.ipa ? ` (${q.wordObj.ipa})` : '';
       if (isCorrect) {
         state.nbQuizScore++;
         q.wordObj.notebookMastered = true;
-        speakText(q.wordObj.word);
+        if (state.meta.quizSound !== false) speakText(q.wordObj.word);
         fb.className = 'status-banner success';
-        fb.textContent = `✅ Chính xác! "${q.wordObj.word}" (${q.wordObj.ipa || ''}) = ${q.wordObj.meaning}`;
+        fb.textContent = `✅ Chính xác! "${q.wordObj.word}"${nbIpa} = ${q.wordObj.meaning}`;
       } else {
         btn.classList.add('wrong');
         q.wordObj.notebookMastered = false;
         q.wordObj.lastStudyResult = 'need_review';
+        if (state.meta.quizSound !== false) speakText(q.wordObj.word);
         fb.className = 'status-banner info';
         fb.textContent = `❌ Đáp án đúng là "${q.correct}" — Câu gốc: "${q.wordObj.example || q.wordObj.meaning}"`;
       }
@@ -3663,6 +3689,7 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
   function init() {
     loadState();
     applyTheme(state.meta.theme || 'dark');
+    updateQuizSoundButton();
     syncAllDeckDropdowns();
     bindEvents();
     renderDashboard();
@@ -3682,6 +3709,7 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
             const mergedTheme = state.meta.theme || 'dark';
             document.documentElement.setAttribute('data-theme', mergedTheme);
             updateThemeToggleButton(mergedTheme);
+            updateQuizSoundButton();
           }
           localStorage.setItem(STORAGE_WORDS_KEY, JSON.stringify(state.words));
           localStorage.setItem(STORAGE_META_KEY, JSON.stringify(state.meta));
@@ -3694,10 +3722,12 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
         },
         resetToCleanGuest: () => {
           const curTheme = state.meta.theme || 'dark';
+          const curQuizSound = state.meta.quizSound !== false;
           state.words = STARTER_WORDS.map(w => ({ ...w }));
-          state.meta = { streak: 1, lastStudyDate: new Date().toISOString().slice(0, 10), theme: curTheme };
+          state.meta = { streak: 1, lastStudyDate: new Date().toISOString().slice(0, 10), theme: curTheme, quizSound: curQuizSound };
           localStorage.setItem(STORAGE_WORDS_KEY, JSON.stringify(state.words));
           localStorage.setItem(STORAGE_META_KEY, JSON.stringify(state.meta));
+          updateQuizSoundButton();
           updateHeaderStats();
           syncAllDeckDropdowns();
           renderDashboard();
