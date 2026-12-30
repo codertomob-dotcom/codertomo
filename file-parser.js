@@ -606,14 +606,92 @@
     };
   }
 
+  async function decodeDocxEntry(entryData, compressionMethod) {
+    let xmlText = '';
+    if (compressionMethod === 0) {
+      xmlText = new TextDecoder('utf-8').decode(entryData);
+    } else if (compressionMethod === 8 && typeof DecompressionStream !== 'undefined') {
+      const ds = new DecompressionStream('deflate-raw');
+      const writer = ds.writable.getWriter();
+      writer.write(entryData);
+      writer.close();
+      const decompressedBuf = await new Response(ds.readable).arrayBuffer();
+      xmlText = new TextDecoder('utf-8').decode(decompressedBuf);
+    } else {
+      throw new Error('Trình duyệt không hỗ trợ giải nén định dạng DOCX này.');
+    }
+
+    const parser = new DOMParser();
+    const xmlDoc = parser.parseFromString(xmlText, 'application/xml');
+    const paragraphs = Array.from(xmlDoc.getElementsByTagName('w:p'));
+    if (paragraphs.length > 0) {
+      return paragraphs.map(p =>
+        Array.from(p.getElementsByTagName('w:t')).map(t => t.textContent || '').join('')
+      ).filter(Boolean).join('\n');
+    }
+    return xmlText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
   /**
-   * Native zero-dependency .docx reader using browser DecompressionStream('deflate-raw')
+   * Native zero-dependency .docx reader using ZIP Central Directory + DecompressionStream('deflate-raw')
+   * Supports DOCX archives written with Data Descriptor flag (compressedSize === 0 in Local File Header)
    */
   async function extractTextFromDocx(arrayBuffer) {
     const bytes = new Uint8Array(arrayBuffer);
     const view = new DataView(arrayBuffer);
-    let offset = 0;
+    const decoder = new TextDecoder('utf-8');
 
+    // Primary path: locate End of Central Directory (0x06054b50) and walk Central Directory (0x02014b50)
+    const minEocdPos = Math.max(0, bytes.length - 65557);
+    let eocdPos = -1;
+    for (let pos = bytes.length - 22; pos >= minEocdPos; pos--) {
+      if (view.getUint32(pos, true) === 0x06054b50) {
+        const commentLen = view.getUint16(pos + 20, true);
+        if (pos + 22 + commentLen <= bytes.length) {
+          eocdPos = pos;
+          break;
+        }
+      }
+    }
+
+    if (eocdPos !== -1) {
+      const cdSize = view.getUint32(eocdPos + 12, true);
+      const cdOffset = view.getUint32(eocdPos + 16, true);
+      const cdEnd = Math.min(bytes.length, cdOffset + cdSize);
+      let pos = cdOffset;
+
+      while (pos + 46 <= cdEnd) {
+        if (view.getUint32(pos, true) !== 0x02014b50) break;
+        const compressionMethod = view.getUint16(pos + 10, true);
+        const compressedSize = view.getUint32(pos + 20, true);
+        const nameLen = view.getUint16(pos + 28, true);
+        const extraLen = view.getUint16(pos + 30, true);
+        const commentLen = view.getUint16(pos + 32, true);
+        const localHeaderOffset = view.getUint32(pos + 42, true);
+
+        const nameStart = pos + 46;
+        const nameEnd = nameStart + nameLen;
+        if (nameEnd > bytes.length) break;
+        const entryName = decoder.decode(bytes.subarray(nameStart, nameEnd));
+
+        if (entryName === 'word/document.xml' && compressedSize > 0 && localHeaderOffset + 30 <= bytes.length) {
+          if (view.getUint32(localHeaderOffset, true) === 0x04034b50) {
+            const localNameLen = view.getUint16(localHeaderOffset + 26, true);
+            const localExtraLen = view.getUint16(localHeaderOffset + 28, true);
+            const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
+            const dataEnd = dataStart + compressedSize;
+            if (dataEnd <= bytes.length) {
+              return decodeDocxEntry(bytes.subarray(dataStart, dataEnd), compressionMethod);
+            }
+          }
+        }
+
+        pos = nameEnd + extraLen + commentLen;
+      }
+    }
+
+    // Fallback path: scan Local File Headers (0x04034b50)
+    let offset = 0;
     while (offset + 30 < bytes.length) {
       const sig = view.getUint32(offset, true);
       if (sig !== 0x04034b50) {
@@ -626,35 +704,12 @@
       const extraFieldLength = view.getUint16(offset + 28, true);
 
       const nameBytes = bytes.subarray(offset + 30, offset + 30 + fileNameLength);
-      const entryName = new TextDecoder('utf-8').decode(nameBytes);
+      const entryName = decoder.decode(nameBytes);
       const dataStart = offset + 30 + fileNameLength + extraFieldLength;
       const dataEnd = dataStart + compressedSize;
 
-      if (entryName === 'word/document.xml' && dataEnd <= bytes.length) {
-        const entryData = bytes.subarray(dataStart, dataEnd);
-        let xmlText = '';
-        if (compressionMethod === 0) {
-          xmlText = new TextDecoder('utf-8').decode(entryData);
-        } else if (compressionMethod === 8 && typeof DecompressionStream !== 'undefined') {
-          const ds = new DecompressionStream('deflate-raw');
-          const writer = ds.writable.getWriter();
-          writer.write(entryData);
-          writer.close();
-          const decompressedBuf = await new Response(ds.readable).arrayBuffer();
-          xmlText = new TextDecoder('utf-8').decode(decompressedBuf);
-        } else {
-          throw new Error('Trình duyệt không hỗ trợ giải nén định dạng DOCX này.');
-        }
-
-        const parser = new DOMParser();
-        const xmlDoc = parser.parseFromString(xmlText, 'application/xml');
-        const paragraphs = Array.from(xmlDoc.getElementsByTagName('w:p'));
-        if (paragraphs.length > 0) {
-          return paragraphs.map(p =>
-            Array.from(p.getElementsByTagName('w:t')).map(t => t.textContent || '').join('')
-          ).filter(Boolean).join('\n');
-        }
-        return xmlText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      if (entryName === 'word/document.xml' && compressedSize > 0 && dataEnd <= bytes.length) {
+        return decodeDocxEntry(bytes.subarray(dataStart, dataEnd), compressionMethod);
       }
 
       offset = compressedSize > 0 ? dataEnd : offset + 30 + fileNameLength + extraFieldLength;

@@ -1538,9 +1538,16 @@
    * Build Part 5 Vocabulary Questions dynamically from user's uploaded/saved words + fallback pool
    */
   function buildDynamicVocabExamQuestions(userWords, neededCount) {
+    const escapeRegExp = (str) => String(str ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const getEscapedStem = (word) => {
+      const cleanBase = String(word || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim() || String(word || '');
+      const rawStem = cleanBase.slice(0, Math.max(3, cleanBase.length - 2));
+      return escapeRegExp(rawStem);
+    };
+
     const validWords = (userWords || []).filter(w =>
       w.word && w.meaning && w.example &&
-      new RegExp(`\\b${w.word.slice(0, Math.max(3, w.word.length - 2))}[a-z]*\\b`, 'i').test(w.example)
+      new RegExp(`\\b${getEscapedStem(w.word)}[a-z]*\\b`, 'i').test(w.example)
     );
 
     const generated = [];
@@ -1561,7 +1568,7 @@
       const labeledOptions = rawChoices.map((choice, i) => `${letters[i]}. ${choice}`);
       const correctLabeled = labeledOptions.find(opt => opt.slice(3).toLowerCase() === target.word.toLowerCase());
 
-      const stemRegex = new RegExp(`\\b${target.word.slice(0, Math.max(3, target.word.length - 2))}[a-z]*\\b`, 'ig');
+      const stemRegex = new RegExp(`\\b${getEscapedStem(target.word)}[a-z]*\\b`, 'ig');
       const maskedSentence = target.example.replace(stemRegex, '_______');
 
       generated.push({

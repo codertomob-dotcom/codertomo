@@ -2618,7 +2618,9 @@ label.drop-zone:focus-within {
   background: var(--bg-subtle);
 }
 
+.review-item.is-correct,
 .review-item.correct { border-left-color: var(--success); }
+.review-item.is-wrong,
 .review-item.wrong { border-left-color: var(--danger); }
 
 /* Question Study Notes & Vocab Chip Cards */
@@ -3523,7 +3525,7 @@ html[data-motion="minimal"] .motion-toggle-btn {
 
 /* Staggered cascade card entrances (always end at natural visible state) */
 .motion-cascade-item {
-  animation: cardCascadeIn 0.46s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: cardCascadeIn 0.46s cubic-bezier(0.16, 1, 0.3, 1) backwards;
   animation-delay: calc(min(var(--stagger-i, 0), 9) * 38ms);
 }
 
@@ -3534,7 +3536,7 @@ html[data-motion="minimal"] .motion-toggle-btn {
   }
   to {
     opacity: 1;
-    transform: translate3d(0, var(--hover-y, 0px), 0) scale(1);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 

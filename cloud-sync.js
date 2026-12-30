@@ -99,7 +99,7 @@ grant select, insert, update on public.user_study_data to authenticated;`;
     if (!braceMatch) throw new Error('Không tìm thấy khối cấu hình { apiKey: "...", projectId: "..." }.');
 
     let objStr = braceMatch[0]
-      .replace(/\/\/.*$/gm, '')
+      .replace(/(^|[^:])\/\/.*$/gm, '$1')
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/([{,]\s*)([A-Za-z0-9_]+)\s*:/g, '$1"$2":')
       .replace(/'([^']*)'/g, '"$1"')
@@ -173,7 +173,10 @@ grant select, insert, update on public.user_study_data to authenticated;`;
     const mergedMeta = {
       streak: Math.max(bMeta.streak || 1, iMeta.streak || 1),
       lastStudyDate: (bMeta.lastStudyDate || '') > (iMeta.lastStudyDate || '') ? bMeta.lastStudyDate : (iMeta.lastStudyDate || ''),
-      theme: bMeta.theme || iMeta.theme || 'light',
+      theme: bMeta.theme || iMeta.theme || 'dark',
+      quizSound: typeof bMeta.quizSound === 'boolean'
+        ? bMeta.quizSound
+        : (typeof iMeta.quizSound === 'boolean' ? iMeta.quizSound : true),
       tenseStats: mergedTenses,
       bestExamScore: bestExam
     };
@@ -187,6 +190,36 @@ grant select, insert, update on public.user_study_data to authenticated;`;
   // ============================================================================
   // 1. FIREBASE AUTHENTICATION & CLOUD FIRESTORE (MODULAR SDK v11)
   // ============================================================================
+  let pendingFirebaseRegister = false;
+
+  function teardownFirebaseHandles() {
+    if (!fbHandles) return;
+    try { fbHandles.unsubSnap?.(); } catch (_) { /* ignore */ }
+    try { fbHandles.unsubAuth?.(); } catch (_) { /* ignore */ }
+    fbHandles = null;
+  }
+
+  function attachFirestoreSnapshotListener(fbUser) {
+    if (!fbHandles || !fbUser) return;
+    if (fbHandles.unsubSnap) {
+      try { fbHandles.unsubSnap(); } catch (_) { /* ignore */ }
+      fbHandles.unsubSnap = null;
+    }
+    const { db, modFs } = fbHandles;
+    const userDocRef = modFs.doc(db, 'users', fbUser.uid);
+    fbHandles.unsubSnap = modFs.onSnapshot(userDocRef, snap => {
+      if (!snap.exists() || snap.metadata.hasPendingWrites) return;
+      const data = snap.data();
+      if (data && Array.isArray(data.words)) {
+        isApplyingRemoteSnapshot = true;
+        appBridge.applyMergedPayload({ words: data.words, meta: data.meta || {} });
+        isApplyingRemoteSnapshot = false;
+        const nowStr = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+        emitStatus({ state: 'synced', text: `☁️ Đã đồng bộ Firestore (${nowStr})`, lastSyncedAt: Date.now() });
+      }
+    });
+  }
+
   async function ensureFirebaseInitialized() {
     const cfg = getCloudConfig();
     if (!cfg.firebaseConfig?.apiKey || !cfg.firebaseConfig?.projectId) {
@@ -196,8 +229,7 @@ grant select, insert, update on public.user_study_data to authenticated;`;
       return fbHandles;
     }
 
-    if (fbHandles?.unsubAuth) fbHandles.unsubAuth();
-    if (fbHandles?.unsubSnap) fbHandles.unsubSnap();
+    teardownFirebaseHandles();
 
     const [modApp, modAuth, modFs] = await Promise.all([
       import('https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js'),
@@ -219,7 +251,7 @@ grant select, insert, update on public.user_study_data to authenticated;`;
     };
 
     fbHandles.unsubAuth = modAuth.onAuthStateChanged(auth, async fbUser => {
-      if (fbHandles.unsubSnap) {
+      if (fbHandles?.unsubSnap) {
         fbHandles.unsubSnap();
         fbHandles.unsubSnap = null;
       }
@@ -232,6 +264,9 @@ grant select, insert, update on public.user_study_data to authenticated;`;
         return;
       }
 
+      // Skip initial auth callback during registerWithEmail so displayName and Firestore write happen once
+      if (pendingFirebaseRegister) return;
+
       currentUser = {
         uid: fbUser.uid,
         email: fbUser.email || '',
@@ -242,19 +277,7 @@ grant select, insert, update on public.user_study_data to authenticated;`;
 
       try {
         await pullAndMergeFromFirestore(fbUser);
-        // Attach real-time Firestore listener
-        const userDocRef = modFs.doc(db, 'users', fbUser.uid);
-        fbHandles.unsubSnap = modFs.onSnapshot(userDocRef, snap => {
-          if (!snap.exists() || snap.metadata.hasPendingWrites) return;
-          const data = snap.data();
-          if (data && Array.isArray(data.words)) {
-            isApplyingRemoteSnapshot = true;
-            appBridge.applyMergedPayload({ words: data.words, meta: data.meta || {} });
-            isApplyingRemoteSnapshot = false;
-            const nowStr = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-            emitStatus({ state: 'synced', text: `☁️ Đã đồng bộ Firestore (${nowStr})`, lastSyncedAt: Date.now() });
-          }
-        });
+        attachFirestoreSnapshotListener(fbUser);
       } catch (err) {
         emitStatus({ state: 'error', text: `⚠️ Lỗi Firestore: ${formatFirebaseError(err)}` });
       }
@@ -469,6 +492,7 @@ grant select, insert, update on public.user_study_data to authenticated;`;
     const backend = getCloudConfig().backend;
 
     if (backend === 'firebase') {
+      pendingFirebaseRegister = true;
       try {
         const { auth, modAuth } = await ensureFirebaseInitialized();
         const cred = await modAuth.createUserWithEmailAndPassword(auth, cleanEmail, password);
@@ -477,9 +501,14 @@ grant select, insert, update on public.user_study_data to authenticated;`;
         }
         currentUser = { uid: cred.user.uid, email: cleanEmail, displayName: cleanName, provider: 'firebase' };
         await pushToFirestore(cred.user, appBridge.getLocalPayload(), false);
+        attachFirestoreSnapshotListener(cred.user);
+        const nowStr = new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+        emitStatus({ state: 'synced', text: `☁️ Đã tạo & đồng bộ Firestore (${nowStr})`, lastSyncedAt: Date.now() });
         return currentUser;
       } catch (err) {
         throw new Error(formatFirebaseError(err));
+      } finally {
+        pendingFirebaseRegister = false;
       }
     }
 
@@ -533,7 +562,15 @@ grant select, insert, update on public.user_study_data to authenticated;`;
     if (backend === 'firebase') {
       try {
         const { auth, modAuth } = await ensureFirebaseInitialized();
-        await modAuth.signInWithEmailAndPassword(auth, cleanEmail, password);
+        const cred = await modAuth.signInWithEmailAndPassword(auth, cleanEmail, password);
+        if (cred?.user) {
+          currentUser = {
+            uid: cred.user.uid,
+            email: cred.user.email || cleanEmail,
+            displayName: cred.user.displayName || (cred.user.email ? cred.user.email.split('@')[0] : cleanEmail.split('@')[0]),
+            provider: 'firebase'
+          };
+        }
         return currentUser;
       } catch (err) {
         throw new Error(formatFirebaseError(err));
@@ -577,7 +614,15 @@ grant select, insert, update on public.user_study_data to authenticated;`;
       try {
         const { auth, modAuth } = await ensureFirebaseInitialized();
         const provider = new modAuth.GoogleAuthProvider();
-        await modAuth.signInWithPopup(auth, provider);
+        const cred = await modAuth.signInWithPopup(auth, provider);
+        if (cred?.user) {
+          currentUser = {
+            uid: cred.user.uid,
+            email: cred.user.email || '',
+            displayName: cred.user.displayName || (cred.user.email ? cred.user.email.split('@')[0] : 'Học viên'),
+            provider: 'firebase'
+          };
+        }
         return currentUser;
       } catch (err) {
         throw new Error(formatFirebaseError(err));
@@ -662,6 +707,12 @@ grant select, insert, update on public.user_study_data to authenticated;`;
   async function init(bridge) {
     if (bridge) appBridge = { ...appBridge, ...bridge };
     const cfg = getCloudConfig();
+    if (cfg.backend !== 'firebase') {
+      teardownFirebaseHandles();
+      if (currentUser?.provider === 'firebase') {
+        currentUser = null;
+      }
+    }
     if (cfg.backend === 'firebase' && cfg.firebaseConfig?.apiKey) {
       try { await ensureFirebaseInitialized(); } catch (err) {
         emitStatus({ state: 'error', text: `⚠️ Firebase: ${err.message}` });

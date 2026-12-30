@@ -434,12 +434,6 @@
 
   function saveSettings(newSettings) {
     const merged = { ...getSettings(), ...newSettings };
-    if (merged.apiKey && merged.provider === 'smart-local') {
-      // Auto-upgrade to Gemini if user enters a Gemini key starting with AIza
-      if (merged.apiKey.trim().startsWith('AIza')) {
-        merged.provider = 'gemini';
-      }
-    }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
     return merged;
   }
@@ -906,9 +900,15 @@ Trả về ĐÚNG MỘT MẢNG JSON các object có cấu trúc:
   async function enrichWordList(items) {
     if (!Array.isArray(items) || items.length === 0) return [];
 
+    const results = new Array(items.length);
+
     if (isCloudConfigured()) {
-      try {
-        const subset = items.slice(0, 25).map(it => ({
+      const CLOUD_CHUNK = 20;
+      const sys = `Bạn là trợ lý từ vựng AI. Hãy bổ sung đầy đủ các trường còn trống (ipa, pos, level CEFR, meaning tiếng Việt chuẩn xác, example câu tiếng Anh tự nhiên, mnemonic mẹo nhớ tiếng Việt ngắn gọn) cho danh sách từ sau. Giữ nguyên dữ liệu người dùng đã nhập nếu đã đúng. Trả về mảng JSON cùng thứ tự và giữ nguyên trường "word".`;
+
+      for (let i = 0; i < items.length; i += CLOUD_CHUNK) {
+        const chunkItems = items.slice(i, i + CLOUD_CHUNK);
+        const subset = chunkItems.map(it => ({
           word: it.word,
           meaning: it.meaning || '',
           ipa: it.ipa || '',
@@ -917,30 +917,77 @@ Trả về ĐÚNG MỘT MẢNG JSON các object có cấu trúc:
           example: it.example || '',
           mnemonic: it.mnemonic || ''
         }));
-        const sys = `Bạn là trợ lý từ vựng AI. Hãy bổ sung đầy đủ các trường còn trống (ipa, pos, level CEFR, meaning tiếng Việt chuẩn xác, example câu tiếng Anh tự nhiên, mnemonic mẹo nhớ tiếng Việt ngắn gọn) cho danh sách từ sau. Giữ nguyên dữ liệu người dùng đã nhập nếu đã đúng. Trả về mảng JSON cùng thứ tự.`;
-        const cloudRes = await callCloudLLM(sys, JSON.stringify(subset), true);
-        if (Array.isArray(cloudRes) && cloudRes.length > 0) {
-          return items.map((orig, idx) => {
-            const aiItem = cloudRes[idx];
-            if (!aiItem) return orig;
-            return {
-              ...orig,
-              word: aiItem.word || orig.word,
-              ipa: orig.ipa || aiItem.ipa || '',
-              pos: orig.pos || aiItem.pos || 'vocab',
-              level: orig.level || aiItem.level || 'B2',
-              meaning: orig.meaning || aiItem.meaning || '',
-              example: orig.example || aiItem.example || '',
-              mnemonic: orig.mnemonic || aiItem.mnemonic || ''
-            };
-          });
+
+        const unenrichedIndices = [];
+        try {
+          const cloudRes = await callCloudLLM(sys, JSON.stringify(subset), true);
+          if (Array.isArray(cloudRes) && cloudRes.length > 0) {
+            const byWord = new Map();
+            cloudRes.forEach((aiItem, rIdx) => {
+              if (!aiItem || typeof aiItem !== 'object') return;
+              const key = String(aiItem.word || '').trim().toLowerCase();
+              if (!key) return;
+              if (!byWord.has(key)) byWord.set(key, []);
+              byWord.get(key).push({ aiItem, rIdx });
+            });
+            const usedIdx = new Set();
+
+            for (let j = 0; j < chunkItems.length; j++) {
+              const orig = chunkItems[j];
+              const wordKey = String(orig.word || '').trim().toLowerCase();
+              let matched = null;
+
+              const queue = byWord.get(wordKey);
+              if (queue && queue.length > 0) {
+                const candidate = queue.shift();
+                if (!usedIdx.has(candidate.rIdx)) {
+                  usedIdx.add(candidate.rIdx);
+                  matched = candidate.aiItem;
+                }
+              }
+
+              if (!matched && j < cloudRes.length && cloudRes[j] && !usedIdx.has(j)) {
+                usedIdx.add(j);
+                matched = cloudRes[j];
+              }
+
+              if (matched) {
+                results[i + j] = {
+                  ...orig,
+                  word: orig.word || matched.word,
+                  ipa: orig.ipa || matched.ipa || '',
+                  pos: orig.pos || matched.pos || 'vocab',
+                  level: orig.level || matched.level || 'B2',
+                  meaning: orig.meaning || matched.meaning || '',
+                  example: orig.example || matched.example || '',
+                  mnemonic: orig.mnemonic || matched.mnemonic || ''
+                };
+              } else {
+                unenrichedIndices.push(j);
+              }
+            }
+          } else {
+            for (let j = 0; j < chunkItems.length; j++) unenrichedIndices.push(j);
+          }
+        } catch (err) {
+          console.warn(`[VocabAI] Cloud enrich chunk ${i}–${i + chunkItems.length - 1} fallback:`, err);
+          for (let j = 0; j < chunkItems.length; j++) unenrichedIndices.push(j);
         }
-      } catch (err) {
-        console.warn('[VocabAI] Cloud enrich fallback:', err);
+
+        if (unenrichedIndices.length > 0) {
+          const LOCAL_SUB = 8;
+          for (let k = 0; k < unenrichedIndices.length; k += LOCAL_SUB) {
+            const batch = unenrichedIndices.slice(k, k + LOCAL_SUB);
+            const enrichedBatch = await Promise.all(batch.map(j => localEnrichSingleWord(chunkItems[j])));
+            batch.forEach((j, bIdx) => {
+              results[i + j] = enrichedBatch[bIdx];
+            });
+          }
+        }
       }
+      return results;
     }
 
-    const results = new Array(items.length);
     const CHUNK = 8;
     for (let i = 0; i < items.length; i += CHUNK) {
       const slice = items.slice(i, i + CHUNK);
@@ -1276,10 +1323,11 @@ Trả về JSON:
       return `a ${next}`;
     });
 
-    // 4. Subject-verb agreement (he/she/it + base verb)
+    // 4. Subject-verb agreement (he/she/it + base verb; skip after auxiliaries/modals)
     const svSingMap = { go: 'goes', do: 'does', have: 'has', make: 'makes', take: 'takes', play: 'plays', work: 'works', study: 'studies', feel: 'feels', need: 'needs', want: 'wants', wake: 'wakes', eat: 'eats', run: 'runs', read: 'reads' };
-    const svRe = /\b(he|she|it)\s+(go|do|have|make|take|play|work|study|feel|need|want|wake|eat|run|read)\b/gi;
-    corrected = corrected.replace(svRe, (m, subj, verb) => {
+    const svRe = /\b(?:(do|does|did|can|could|will|would|shall|should|may|might|must|(?:doesn|didn|can|won|wouldn|shouldn|couldn|mustn)'t|cannot)\s+(?:not\s+)?)?(he|she|it)\s+(go|do|have|make|take|play|work|study|feel|need|want|wake|eat|run|read)\b/gi;
+    corrected = corrected.replace(svRe, (m, aux, subj, verb) => {
+      if (aux) return m;
       const hasPastCue = /\b(yesterday|last\s+(?:night|week|month|year)|ago)\b/i.test(cleanSentence);
       const fixVerb = hasPastCue
         ? ({ go: 'went', do: 'did', have: 'had', make: 'made', take: 'took', feel: 'felt', wake: 'woke', eat: 'ate', run: 'ran', read: 'read', play: 'played', work: 'worked', study: 'studied', need: 'needed', want: 'wanted' }[verb.toLowerCase()] || verb)
@@ -1708,16 +1756,26 @@ Trả về JSON:
 
     const chosen = ranked.slice(0, Math.min(count, ranked.length));
     const fallbackDistractors = Object.entries(LEXICAL_DB).map(([k, v]) => ({ word: k, meaning: v.meaning }));
-    const allPool = [...list, ...fallbackDistractors];
+    const seenWords = new Set();
+    const allPool = [];
+    for (const item of [...list, ...fallbackDistractors]) {
+      if (!item || !item.word) continue;
+      const key = String(item.word).trim().toLowerCase();
+      if (!key || seenWords.has(key)) continue;
+      seenWords.add(key);
+      allPool.push(item);
+    }
 
     return chosen.map((w, idx) => {
       const qType = idx % 3 === 0 ? 'cloze_mcq' : idx % 3 === 1 ? 'meaning_match' : 'active_typing';
-      const distractors = allPool
-        .filter(x => x.word.toLowerCase() !== w.word.toLowerCase())
-        .sort(() => Math.random() - 0.5)
-        .slice(0, 3);
+      const targetWordKey = String(w.word).trim().toLowerCase();
+      const targetMeaningKey = String(w.meaning || '').trim().toLowerCase();
+      const shuffledCandidates = allPool
+        .filter(x => String(x.word).trim().toLowerCase() !== targetWordKey)
+        .sort(() => Math.random() - 0.5);
 
       if (qType === 'cloze_mcq') {
+        const distractors = shuffledCandidates.slice(0, 3);
         const cleanEx = (w.example && !/Mastering the word "/i.test(w.example)) ? w.example : '';
         const esc = w.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const re = new RegExp(`\\b${esc}\\b`, 'i');
@@ -1738,7 +1796,16 @@ Trả về JSON:
       }
 
       if (qType === 'meaning_match') {
-        const optionsArr = [w.meaning, ...distractors.map(d => d.meaning)].sort(() => Math.random() - 0.5);
+        const usedMeanings = new Set([targetMeaningKey]);
+        const meaningDistractors = [];
+        for (const cand of shuffledCandidates) {
+          const mKey = String(cand.meaning || '').trim().toLowerCase();
+          if (!mKey || usedMeanings.has(mKey)) continue;
+          usedMeanings.add(mKey);
+          meaningDistractors.push(cand);
+          if (meaningDistractors.length === 3) break;
+        }
+        const optionsArr = [w.meaning, ...meaningDistractors.map(d => d.meaning)].sort(() => Math.random() - 0.5);
         return {
           type: 'meaning_match',
           wordId: w.id,

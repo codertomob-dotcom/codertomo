@@ -403,6 +403,14 @@
       if (!forceContainer && !isFreshTab && el.dataset.cascaded === '1') return;
       el.dataset.cascaded = '1';
       el.style.setProperty('--stagger-i', String(Math.min(idx, 9)));
+      if (!el.dataset.cascadeBound) {
+        el.dataset.cascadeBound = '1';
+        el.addEventListener('animationend', (ev) => {
+          if (ev.animationName === 'cardCascadeIn') {
+            el.classList.remove('motion-cascade-item');
+          }
+        });
+      }
       el.classList.remove('motion-cascade-item');
       void el.offsetWidth;
       el.classList.add('motion-cascade-item');
@@ -609,10 +617,13 @@
                               (target.classList.contains('is-wrong') && !oldCls.includes('is-wrong'));
 
             if (justCorrect) {
-              const r = target.getBoundingClientRect();
-              target.classList.add('fx-correct-pop');
-              setTimeout(() => target.classList.remove('fx-correct-pop'), 550);
-              spawnBurst(r.left + r.width / 2, r.top + r.height / 2, 18, ['#52b08d', '#a2ebd0', '#f6e4b8']);
+              const hasWrongOption = Boolean(container.querySelector('.wrong, .is-wrong'));
+              if (!hasWrongOption) {
+                const r = target.getBoundingClientRect();
+                target.classList.add('fx-correct-pop');
+                setTimeout(() => target.classList.remove('fx-correct-pop'), 550);
+                spawnBurst(r.left + r.width / 2, r.top + r.height / 2, 18, ['#52b08d', '#a2ebd0', '#f6e4b8']);
+              }
             } else if (justWrong && !isMinimal()) {
               target.classList.add('fx-shake');
               setTimeout(() => target.classList.remove('fx-shake'), 380);

@@ -162,6 +162,14 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
       .replace(/'/g, '&#39;');
   }
 
+  function escapeRegExp(str) {
+    return String(str ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function getLocalDateString(date = new Date()) {
+    return date.toLocaleDateString('en-CA');
+  }
+
   function uid() {
     return 'w_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
   }
@@ -277,7 +285,7 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
       if (savedMeta) state.meta = { ...state.meta, ...JSON.parse(savedMeta) };
     } catch (_) { /* ignore */ }
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = getLocalDateString();
     if (state.meta.lastStudyDate && state.meta.lastStudyDate !== today) {
       const diffDays = Math.round((new Date(today) - new Date(state.meta.lastStudyDate)) / 86400000);
       if (diffDays === 1) state.meta.streak = (state.meta.streak || 1) + 1;
@@ -465,7 +473,7 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `vocabai-export-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `vocabai-export-${getLocalDateString()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
     showToast(`⬇️ Đã xuất ${state.words.length} từ vựng ra file CSV!`);
@@ -765,7 +773,9 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
 
     state.quizQuestions = selectedWords.map((w, idx) => {
       let qMode = modeSetting === 'mixed' ? modes[idx % modes.length] : modeSetting;
-      if (qMode === 'cloze' && (!w.example || !new RegExp(w.word.slice(0, 4), 'i').test(w.example))) {
+      const cleanQuizWord = (w.word.replace(/\s*\([^)]*\)\s*/g, ' ').trim() || w.word);
+      const escapedQuizHead = escapeRegExp(cleanQuizWord.slice(0, 4));
+      if (qMode === 'cloze' && (!w.example || !new RegExp(escapedQuizHead, 'i').test(w.example))) {
         qMode = 'en-vi';
       }
 
@@ -796,7 +806,8 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
       }
 
       // Cloze context fill-in-the-blank
-      const stemRegex = new RegExp(`\\b${w.word.slice(0, Math.max(3, w.word.length - 2))}[a-z]*\\b`, 'ig');
+      const rawStem = cleanQuizWord.slice(0, Math.max(3, cleanQuizWord.length - 2));
+      const stemRegex = new RegExp(`\\b${escapeRegExp(rawStem)}[a-z]*\\b`, 'ig');
       const maskedSentence = w.example.replace(stemRegex, '_______');
       const distractors = buildQuizDistractors(w, 'vi-en');
       return {
@@ -986,13 +997,13 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
     return state.words.filter(w => w.deck === deckId);
   }
 
-  function renderStoryWordChips() {
+  function renderStoryWordChips(autoSelectDefault = false) {
     const chipBox = document.getElementById('story-word-chips');
     if (!chipBox) return;
     const deckVal = document.getElementById('story-deck-filter')?.value || 'all';
     const pool = getWordsByDeck(deckVal);
     const candidates = pool.slice(0, 28);
-    if (state.storySelectedIds.size === 0 && candidates.length > 0) {
+    if (autoSelectDefault && state.storySelectedIds.size === 0 && candidates.length > 0) {
       candidates.slice(0, Math.min(5, candidates.length)).forEach(w => state.storySelectedIds.add(w.id));
     }
     chipBox.innerHTML = candidates.map(w => `
@@ -1020,7 +1031,7 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
     if (enginePill) enginePill.textContent = window.VocabAIEngine.getActiveModeLabel();
 
     syncAllDeckDropdowns();
-    renderStoryWordChips();
+    renderStoryWordChips(true);
     renderTutorWordOptions();
     renderCoachDiagnostic();
 
@@ -1141,6 +1152,10 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
   async function handleEvaluateSentence() {
     const id = document.getElementById('tutor-word-select').value;
     const wordObj = state.words.find(w => w.id === id) || state.words[0];
+    if (!wordObj) {
+      showToast('Kho từ vựng đang trống. Hãy thêm ít nhất 1 từ trước khi chấm câu!');
+      return;
+    }
     const sentence = document.getElementById('tutor-sentence-input').value.trim();
     if (!sentence) {
       showToast('Hãy viết 1 câu tiếng Anh trước khi chấm điểm!');
@@ -2139,7 +2154,7 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
     document.getElementById('exam-part-breakdown').innerHTML = Object.values(partStats).map(ps => {
       const pPct = Math.round((ps.correct / ps.total) * 100);
       return `
-        <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:var(--bg-surface-alt);border-radius:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;background:var(--bg-subtle);border-radius:8px;">
           <span style="font-weight:600;">${escapeHtml(ps.title)}</span>
           <span class="badge ${pPct >= 75 ? 'badge-status-mastered' : 'badge-status-learning'}">${ps.correct}/${ps.total} (${pPct}%)</span>
         </div>
@@ -2152,7 +2167,7 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
       const label = isVocab ? '📚 Từ vựng ngữ cảnh & đồng nghĩa' : window.VocabTensesExam.getTenseById(tKey).nameVi;
       const allRight = ts.correct === ts.total;
       return `
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:var(--bg-surface-alt);border-radius:8px;flex-wrap:wrap;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;background:var(--bg-subtle);border-radius:8px;flex-wrap:wrap;">
           <span><strong>${escapeHtml(label)}:</strong> đúng ${ts.correct}/${ts.total}</span>
           ${allRight
             ? `<span class="badge badge-status-mastered">✅ Vững vàng</span>`
@@ -2519,9 +2534,10 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
     document.getElementById('ai-baseurl-group').classList.toggle('hidden', provider !== 'openai');
 
     const modelInput = document.getElementById('ai-model-input');
-    if (provider === 'gemini' && modelInput.value.startsWith('gpt-')) {
+    const curModel = modelInput.value.trim();
+    if (provider === 'gemini' && !curModel.startsWith('gemini-')) {
       modelInput.value = 'gemini-2.5-flash';
-    } else if (provider === 'openai' && modelInput.value.startsWith('gemini-')) {
+    } else if (provider === 'openai' && (!curModel || curModel.startsWith('gemini-') || curModel.startsWith('hybrid-'))) {
       modelInput.value = 'gpt-4o-mini';
     }
   }
@@ -2678,12 +2694,23 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
       if (mnemBtn) {
         const id = mnemBtn.dataset.id;
         const w = state.words.find(x => x.id === id);
-        if (!w) return;
+        if (!w || mnemBtn.disabled) return;
+        const prevHtml = mnemBtn.innerHTML;
+        mnemBtn.disabled = true;
         mnemBtn.textContent = '⏳';
-        w.mnemonic = await window.VocabAIEngine.generateMnemonic(w);
-        saveState();
-        renderDashboard();
-        showToast(`✨ Đã tạo mẹo nhớ AI cho "${w.word}"!`);
+        try {
+          w.mnemonic = await window.VocabAIEngine.generateMnemonic(w);
+          saveState();
+          renderDashboard();
+          showToast(`✨ Đã tạo mẹo nhớ AI cho "${w.word}"!`);
+        } catch (err) {
+          showToast(`⚠️ Lỗi tạo mẹo nhớ AI: ${err.message || 'Vui lòng thử lại'}`);
+        } finally {
+          if (mnemBtn.isConnected) {
+            mnemBtn.disabled = false;
+            mnemBtn.innerHTML = prevHtml;
+          }
+        }
         return;
       }
 
@@ -2788,6 +2815,8 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
               </div>
             `).join('')}
           `;
+        } catch (err) {
+          showToast(`⚠️ Lỗi tạo ví dụ AI: ${err.message || 'Vui lòng thử lại'}`);
         } finally {
           aiTenseExBtn.disabled = false;
           aiTenseExBtn.textContent = '✨ AI Đặt Ví Dụ Mới';
@@ -2799,15 +2828,28 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
       if (examAiBtn && state.exam?.gradedItems) {
         const qNum = Number(examAiBtn.dataset.qnum);
         const item = state.exam.gradedItems.find(x => x.number === qNum);
-        if (!item) return;
+        if (!item || examAiBtn.disabled) return;
+        const prevText = examAiBtn.textContent;
         examAiBtn.disabled = true;
         examAiBtn.textContent = '⏳ AI đang phân tích...';
-        const deep = await window.VocabAIEngine.explainGrammarQuestion(item.prompt, item.answer, item.userAns, item.explanation);
-        const expEl = document.getElementById(`exam-exp-${qNum}`);
-        if (expEl) {
-          expEl.innerHTML = `🤖 <strong>Phân tích chuyên sâu từ Gia sư AI:</strong><br/>${escapeHtml(deep)}`;
+        let succeeded = false;
+        try {
+          const deep = await window.VocabAIEngine.explainGrammarQuestion(item.prompt, item.answer, item.userAns, item.explanation);
+          const expEl = document.getElementById(`exam-exp-${qNum}`);
+          if (expEl) {
+            expEl.innerHTML = `🤖 <strong>Phân tích chuyên sâu từ Gia sư AI:</strong><br/>${escapeHtml(deep)}`;
+          }
+          succeeded = true;
+        } catch (err) {
+          showToast(`⚠️ Lỗi phân tích AI: ${err.message || 'Vui lòng thử lại'}`);
+        } finally {
+          if (succeeded) {
+            examAiBtn.remove();
+          } else {
+            examAiBtn.disabled = false;
+            examAiBtn.textContent = prevText;
+          }
         }
-        examAiBtn.remove();
       }
     });
 
@@ -2913,16 +2955,22 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
       const item = state.fcQueue[state.fcIndex];
       if (!item) return;
       const btn = document.getElementById('btn-fc-ai-mnemonic');
+      if (btn.disabled) return;
       btn.disabled = true;
       btn.textContent = '⏳ AI đang nghĩ mẹo nhớ...';
-      const mnem = await window.VocabAIEngine.generateMnemonic(item);
-      item.mnemonic = mnem;
-      const target = state.words.find(w => w.id === item.id);
-      if (target) target.mnemonic = mnem;
-      saveState();
-      document.getElementById('fc-mnemonic').textContent = `💡 Mẹo nhớ: ${mnem}`;
-      btn.disabled = false;
-      btn.textContent = '✨ AI Tạo Mẹo Nhớ Mới';
+      try {
+        const mnem = await window.VocabAIEngine.generateMnemonic(item);
+        item.mnemonic = mnem;
+        const target = state.words.find(w => w.id === item.id);
+        if (target) target.mnemonic = mnem;
+        saveState();
+        document.getElementById('fc-mnemonic').textContent = `💡 Mẹo nhớ: ${mnem}`;
+      } catch (err) {
+        showToast(`⚠️ Lỗi tạo mẹo nhớ AI: ${err.message || 'Vui lòng thử lại'}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '✨ AI Tạo Mẹo Nhớ Mới';
+      }
     });
 
     document.querySelectorAll('.srs-btn').forEach(btn => {
@@ -3054,14 +3102,20 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
       const q = state.drillQueue[state.drillIndex];
       if (!q) return;
       const btn = document.getElementById('btn-drill-ai-deep');
+      if (btn.disabled) return;
       btn.disabled = true;
       btn.textContent = '⏳ Gia sư AI đang phân tích...';
-      const deep = await window.VocabAIEngine.explainGrammarQuestion(q.prompt, q.answer, state.lastDrillUserAns, q.explanation);
-      const fb = document.getElementById('drill-feedback-box');
-      fb.innerHTML += `<div style="margin-top:8px;padding-top:8px;border-top:1px dashed currentColor;font-size:0.86rem;">🤖 <strong>AI Giải thích sâu:</strong> ${escapeHtml(deep)}</div>`;
-      btn.classList.add('hidden');
-      btn.disabled = false;
-      btn.textContent = '🤖 Hỏi Gia Sư AI Giải Thích Sâu Hơn';
+      try {
+        const deep = await window.VocabAIEngine.explainGrammarQuestion(q.prompt, q.answer, state.lastDrillUserAns, q.explanation);
+        const fb = document.getElementById('drill-feedback-box');
+        fb.innerHTML += `<div style="margin-top:8px;padding-top:8px;border-top:1px dashed currentColor;font-size:0.86rem;">🤖 <strong>AI Giải thích sâu:</strong> ${escapeHtml(deep)}</div>`;
+        btn.classList.add('hidden');
+      } catch (err) {
+        showToast(`⚠️ Lỗi phân tích AI: ${err.message || 'Vui lòng thử lại'}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '🤖 Hỏi Gia Sư AI Giải Thích Sâu Hơn';
+      }
     });
 
     document.getElementById('btn-drill-next').addEventListener('click', () => {
@@ -3329,22 +3383,22 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
     document.getElementById('btn-studio-open-config')?.addEventListener('click', openAISettingsModal);
     document.getElementById('story-deck-filter')?.addEventListener('change', () => {
       state.storySelectedIds.clear();
-      renderStoryWordChips();
+      renderStoryWordChips(true);
     });
     document.getElementById('btn-story-random')?.addEventListener('click', () => {
       const pool = getWordsByDeck(document.getElementById('story-deck-filter')?.value || 'all');
       state.storySelectedIds = new Set(shuffleArray(pool).slice(0, 5).map(w => w.id));
-      renderStoryWordChips();
+      renderStoryWordChips(false);
     });
     document.getElementById('btn-story-due')?.addEventListener('click', () => {
       const pool = getWordsByDeck(document.getElementById('story-deck-filter')?.value || 'all').filter(isWordDue);
       const srcPool = pool.length > 0 ? pool : state.words;
       state.storySelectedIds = new Set(shuffleArray(srcPool).slice(0, 5).map(w => w.id));
-      renderStoryWordChips();
+      renderStoryWordChips(false);
     });
     document.getElementById('btn-story-clear')?.addEventListener('click', () => {
       state.storySelectedIds.clear();
-      renderStoryWordChips();
+      renderStoryWordChips(false);
     });
     document.getElementById('btn-generate-story').addEventListener('click', handleGenerateStory);
 
@@ -3724,7 +3778,7 @@ lucrative,/ˈluːkrətɪv/,adj,"sinh lời cao, béo bở",C1,"Cloud software ha
           const curTheme = state.meta.theme || 'dark';
           const curQuizSound = state.meta.quizSound !== false;
           state.words = STARTER_WORDS.map(w => ({ ...w }));
-          state.meta = { streak: 1, lastStudyDate: new Date().toISOString().slice(0, 10), theme: curTheme, quizSound: curQuizSound };
+          state.meta = { streak: 1, lastStudyDate: getLocalDateString(), theme: curTheme, quizSound: curQuizSound };
           localStorage.setItem(STORAGE_WORDS_KEY, JSON.stringify(state.words));
           localStorage.setItem(STORAGE_META_KEY, JSON.stringify(state.meta));
           updateQuizSoundButton();
